@@ -1,4 +1,5 @@
-name: Build Android APK
+
+name: Build Chloride QMS APK
 
 on:
   workflow_dispatch:
@@ -6,23 +7,63 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install dependencies
-        run: npm install
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
-      - name: Build web app
-        run: npm run build
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Upload build
+      - name: Create Android wrapper
+        run: |
+          mkdir chloride-android
+          cd chloride-android
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install -D @capacitor/cli
+          npx cap init "Chloride QMS" "com.chloride.qms" --web-dir www
+          mkdir www
+          cat > www/index.html <<'EOF'
+          <!doctype html>
+          <html>
+          <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="#123456">
+            <title>Chloride QMS</title>
+            <style>
+              html,body,iframe{margin:0;width:100%;height:100%;border:0}
+            </style>
+          </head>
+          <body>
+            <iframe src="https://chloride-qms.vercel.app/" allow="clipboard-read; clipboard-write"></iframe>
+          </body>
+          </html>
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: chloride-android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: chloride-build
-          path: .output/public
+          name: Chloride-QMS-APK
+          path: chloride-android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+ 
