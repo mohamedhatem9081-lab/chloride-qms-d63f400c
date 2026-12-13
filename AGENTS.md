@@ -45,3 +45,8 @@ Common findings:
   handler.
 - Component defined inside a component: move it to module level.
 - File over 600 lines: move a component, hook or helper into its own file.
+
+## QMS architecture
+- Keep reusable visual QMS elements in src/components/qms and metadata in src/lib/page-meta.ts to keep role routes small.
+- Render the shared RTL application shell around the root Outlet, excluding the public login page, so navigation remains consistent.
+- Until the existing Supabase project is inspected, show explicit disconnected states, disable writes and keep role switching labeled as visual preview; these are not authorization controls.
