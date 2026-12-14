@@ -16,6 +16,7 @@ import {
   Home,
   Maximize2,
   X,
+  Layers,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -66,6 +67,8 @@ const HALLS: HallName[] = [
   "صالة التصنيع",
   "قسم التغليف",
 ];
+
+type HallFilterValue = "all" | HallName;
 
 type TeamProfile = {
   username: string;
@@ -503,6 +506,7 @@ function exportRowsToCsv(rows: FlattenedRow[]) {
     "الهولد",
     "الكمية",
     "عيب حرج",
+    "ملاحظات الفحص",
     "المسجل بواسطة",
   ];
 
@@ -529,6 +533,7 @@ function exportRowsToCsv(rows: FlattenedRow[]) {
         r.hold,
         r.quantity,
         r.critical ? "نعم" : "لا",
+        r.notes,
         r.createdBy,
       ]
         .map(escapeCsv)
@@ -548,6 +553,269 @@ function exportRowsToCsv(rows: FlattenedRow[]) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+function HallInspectorEntriesCard({
+  reports,
+  selectedHall,
+  onSelectHall,
+}: {
+  reports: SavedReport[];
+  selectedHall: HallFilterValue;
+  onSelectHall: (next: HallFilterValue) => void;
+}) {
+  const [selectedShift, setSelectedShift] = useState<string>("الكل");
+
+  const entries = reports.flatMap((rep) => {
+    if (selectedShift !== "الكل" && rep.shift !== selectedShift) return [];
+    const items = Array.isArray(rep.items) ? rep.items : [];
+    return items
+      .map((item, index) => {
+        const hall = item.hall || rep.area || "صالة التجميع";
+        if (selectedHall !== "all" && hall !== selectedHall) return null;
+        return {
+          key: `${rep.id}-${item.id || index}`,
+          reportId: rep.id,
+          date: rep.date,
+          shift: rep.shift,
+          hall,
+          createdBy: rep.createdBy,
+          status: rep.status,
+          item,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  });
+
+  const activeTitle =
+    selectedHall === "all"
+      ? "تقارير كل الصالات — ما نزّله المفتشون"
+      : `تقارير ${selectedHall} — ما نزّله المفتشون`;
+
+  return (
+    <section style={cardStyle}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: 14,
+          paddingBottom: 12,
+          borderBottom: "1px solid #f1f5f9",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Layers size={20} />
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+            {activeTitle} ({entries.length} بند)
+          </h2>
+        </div>
+
+        <select
+          value={selectedShift}
+          onChange={(e) => setSelectedShift(e.target.value)}
+          style={{
+            ...inputControlStyle,
+            width: "auto",
+            padding: "7px 12px",
+            fontSize: 12,
+          }}
+        >
+          <option value="الكل">كل الورديات</option>
+          {SHIFTS.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* أزرار اختيار كل صالة على حدة */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 16,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectHall("all")}
+          style={{
+            ...secondaryBtnStyle,
+            background: selectedHall === "all" ? "#0284c7" : "#f8fafc",
+            color: selectedHall === "all" ? "#ffffff" : "#0f172a",
+            borderColor: selectedHall === "all" ? "#0284c7" : "#cbd5e1",
+          }}
+        >
+          كل الصالات
+        </button>
+
+        {HALLS.map((hall) => {
+          const active = selectedHall === hall;
+          return (
+            <button
+              key={hall}
+              type="button"
+              onClick={() => onSelectHall(hall)}
+              style={{
+                ...secondaryBtnStyle,
+                background: active ? "#0284c7" : "#f8fafc",
+                color: active ? "#ffffff" : "#0f172a",
+                borderColor: active ? "#0284c7" : "#cbd5e1",
+              }}
+            >
+              {hall}
+            </button>
+          );
+        })}
+      </div>
+
+      {entries.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+          لا توجد بنود مسجلة من المفتشين لهذه الصالة حتى الآن.
+        </p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {entries.map(({ key, date, shift, hall, createdBy, status, item }) => (
+            <div
+              key={key}
+              style={{
+                border: item.critical
+                  ? "1px solid #fca5a5"
+                  : "1px solid #e2e8f0",
+                borderRadius: 12,
+                padding: 12,
+                background: item.critical ? "#fef2f2" : "#f8fafc",
+                fontSize: 13,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <div>
+                  <strong>{hall}</strong> — {shift} — {date}
+                  {item.critical ? (
+                    <span
+                      style={{
+                        marginRight: 8,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 800,
+                        background: "#fee2e2",
+                        color: "#991b1b",
+                      }}
+                    >
+                      عيب حرج
+                    </span>
+                  ) : null}
+                </div>
+                <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                  المفتش: <strong>{createdBy}</strong> |{" "}
+                  {status === "submitted" ? "مقدّم" : "مسودة"}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 12,
+                  fontSize: 12,
+                  color: "#1e293b",
+                }}
+              >
+                <span>
+                  <strong>الطراز:</strong> {item.model || "—"}
+                </span>
+                {item.line ? (
+                  <span>
+                    <strong>الخط:</strong> {item.line}
+                  </span>
+                ) : null}
+                {item.machine ? (
+                  <span>
+                    <strong>الماكينة:</strong> {item.machine}
+                  </span>
+                ) : null}
+                {item.goodOutput ? (
+                  <span>
+                    <strong>الإنتاج السليم:</strong> {item.goodOutput}
+                  </span>
+                ) : null}
+                {item.scrapCount ? (
+                  <span>
+                    <strong>عدد التوالف:</strong>{" "}
+                    <strong style={{ color: "#dc2626" }}>{item.scrapCount}</strong>
+                  </span>
+                ) : null}
+                {item.scrap ? (
+                  <span>
+                    <strong>نوع/بيان التوالف:</strong> {item.scrap}
+                  </span>
+                ) : null}
+                {item.defect ? (
+                  <span>
+                    <strong>العيوب:</strong> {item.defect}
+                  </span>
+                ) : null}
+                {item.hold ? (
+                  <span>
+                    <strong>الهولد:</strong> {item.hold}
+                  </span>
+                ) : null}
+                {item.quantity ? (
+                  <span>
+                    <strong>الكمية:</strong> {item.quantity}
+                  </span>
+                ) : null}
+              </div>
+
+              {item.notes ? (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    fontSize: 12,
+                    color: "#334155",
+                  }}
+                >
+                  <strong>ملاحظات المفتش:</strong> {item.notes}
+                </div>
+              ) : null}
+
+              {item.photoNames && item.photoNames.length > 0 ? (
+                <div
+                  style={{
+                    marginTop: 6,
+                    fontSize: 11,
+                    color: "#0284c7",
+                    fontWeight: 700,
+                  }}
+                >
+                  صور مرفقة: {item.photoNames.join("، ")}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function WeeklyAttendanceTable({
@@ -1262,12 +1530,15 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
 function AnalyticsAndHallsDashboard({
   reports,
   role,
+  selectedHallFilter,
+  onChangeHallFilter,
 }: {
   reports: SavedReport[];
   role: RoleType;
+  selectedHallFilter: HallFilterValue;
+  onChangeHallFilter: (next: HallFilterValue) => void;
 }) {
   const [selectedShiftFilter, setSelectedShiftFilter] = useState<string>("الكل");
-  const [selectedHallFilter, setSelectedHallFilter] = useState<string>("الكل");
 
   const flatRows: FlattenedRow[] = reports.flatMap((r) =>
     (Array.isArray(r.items) ? r.items : []).map((it) => {
@@ -1290,7 +1561,7 @@ function AnalyticsAndHallsDashboard({
     const matchShift =
       selectedShiftFilter === "الكل" || row.shift === selectedShiftFilter;
     const matchHall =
-      selectedHallFilter === "الكل" || row.hall === selectedHallFilter;
+      selectedHallFilter === "all" || row.hall === selectedHallFilter;
     return matchShift && matchHall;
   });
 
@@ -1421,7 +1692,9 @@ function AnalyticsAndHallsDashboard({
 
           <select
             value={selectedHallFilter}
-            onChange={(e) => setSelectedHallFilter(e.target.value)}
+            onChange={(e) =>
+              onChangeHallFilter(e.target.value as HallFilterValue)
+            }
             style={{
               ...inputControlStyle,
               width: "auto",
@@ -1429,7 +1702,7 @@ function AnalyticsAndHallsDashboard({
               fontSize: 12,
             }}
           >
-            <option value="الكل">كل الصالات</option>
+            <option value="all">كل الصالات</option>
             {HALLS.map((h) => (
               <option key={h} value={h}>
                 {h}
@@ -1877,6 +2150,8 @@ function ReportsNewPage() {
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [weeklyGrid, setWeeklyGrid] = useState<WeeklyAttendanceGrid>({});
 
+  const [topHallChoice, setTopHallChoice] = useState<HallFilterValue>("all");
+
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
   const [reportDate, setReportDate] = useState(todayStr);
   const [shift, setShift] = useState<ShiftName>("الوردية الأولى");
@@ -1899,6 +2174,14 @@ function ReportsNewPage() {
   const isManager = currentUser.role === "manager";
   const isSupervisor = currentUser.role === "supervisor";
   const isInspector = currentUser.role === "inspector";
+
+  function handleSelectTopHall(next: HallFilterValue) {
+    setTopHallChoice(next);
+    if (next !== "all") {
+      setArea(next);
+      setItems((prev) => prev.map((it) => ({ ...it, hall: next })));
+    }
+  }
 
   function canEditReport(report: SavedReport): boolean {
     if (isSupervisor) return true;
@@ -2045,6 +2328,72 @@ function ReportsNewPage() {
         </Link>
       </section>
 
+      {/* شريط اختيارات تقارير كل صالة على حدة فوق خالص للمشرف والمدير */}
+      {isManager || isSupervisor ? (
+        <section
+          style={{
+            ...cardStyle,
+            background: "#eff6ff",
+            borderColor: "#bfdbfe",
+            padding: 14,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              marginBottom: 10,
+            }}
+          >
+            <strong style={{ fontSize: 14, color: "#0f172a" }}>
+              تقارير الصالات — اختر الصالة لعرض ما نزّله المفتشون:
+            </strong>
+            <span style={{ fontSize: 12, color: "#0369a1", fontWeight: 700 }}>
+              {topHallChoice === "all"
+                ? "المعروض: كل الصالات"
+                : `الصالة المختارة: ${topHallChoice}`}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => handleSelectTopHall("all")}
+              style={{
+                ...secondaryBtnStyle,
+                background: topHallChoice === "all" ? "#0284c7" : "#ffffff",
+                color: topHallChoice === "all" ? "#ffffff" : "#0f172a",
+                borderColor: topHallChoice === "all" ? "#0284c7" : "#cbd5e1",
+              }}
+            >
+              كل الصالات
+            </button>
+
+            {HALLS.map((h) => {
+              const active = topHallChoice === h;
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => handleSelectTopHall(h)}
+                  style={{
+                    ...secondaryBtnStyle,
+                    background: active ? "#0284c7" : "#ffffff",
+                    color: active ? "#ffffff" : "#0f172a",
+                    borderColor: active ? "#0284c7" : "#cbd5e1",
+                  }}
+                >
+                  تقارير {h}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {feedback ? (
         <div
           style={{
@@ -2064,9 +2413,16 @@ function ReportsNewPage() {
 
       {isManager || isSupervisor ? (
         <>
+          <HallInspectorEntriesCard
+            reports={savedReports}
+            selectedHall={topHallChoice}
+            onSelectHall={handleSelectTopHall}
+          />
           <AnalyticsAndHallsDashboard
             reports={savedReports}
             role={currentUser.role}
+            selectedHallFilter={topHallChoice}
+            onChangeHallFilter={handleSelectTopHall}
           />
           <WeeklyAttendanceTable
             role={currentUser.role}
