@@ -3,7 +3,6 @@ import {
   ClipboardList,
   Plus,
   Trash2,
-  ArrowLeft,
   Camera,
   Save,
   Send,
@@ -15,19 +14,21 @@ import {
   CalendarCheck,
   Edit3,
   Users,
-  LogOut,
-  Lock,
+  Home,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
 
-const SESSION_KEY = "chloride_qms_session_v8";
 const MODELS_KEY = "chloride_qms_models_v2";
 const DEFECTS_KEY = "chloride_qms_defects_v2";
 const REPORTS_KEY = "chloride_qms_reports_v2";
 const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
 
-const SHARED_PASSWORD = "12345678";
+const SESSION_KEYS = [
+  "chloride_qms_main_session_v1",
+  "chloride_qms_session_v8",
+  "chloride_qms_public_session_v1",
+];
 
 // تبدأ قائمة الطرازات فاضية تماماً ويضيفها المشرفون
 const DEFAULT_MODELS: string[] = [];
@@ -78,7 +79,7 @@ const HALLS: HallName[] = [
   "قسم التغليف",
 ];
 
-type QualityTeamMember = {
+type TeamProfile = {
   username: string;
   email: string;
   name: string;
@@ -87,7 +88,7 @@ type QualityTeamMember = {
   sap?: string;
 };
 
-type ActiveSession = {
+type ActiveUser = {
   username: string;
   email: string;
   name: string;
@@ -96,7 +97,7 @@ type ActiveSession = {
   loggedInAt: string;
 };
 
-const QUALITY_MANAGERS: QualityTeamMember[] = [
+const QUALITY_MANAGERS: TeamProfile[] = [
   {
     username: "mohamed.ramadan",
     email: "mohamed.ramadan@chloride-qms.local",
@@ -106,7 +107,7 @@ const QUALITY_MANAGERS: QualityTeamMember[] = [
   },
 ];
 
-const QUALITY_SUPERVISORS: QualityTeamMember[] = [
+const QUALITY_SUPERVISORS: TeamProfile[] = [
   {
     username: "abdelrahman.basyouni",
     email: "abdelrahman.basyouni@chloride-qms.local",
@@ -137,7 +138,7 @@ const QUALITY_SUPERVISORS: QualityTeamMember[] = [
   },
 ];
 
-const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
+const INSPECTOR_DIRECTORY: TeamProfile[] = [
   { sap: "179", username: "ragab.fadel", email: "ragab.fadel.179@chloride-qms.local", name: "رجب علي فضل", title: "مفتش الجودة", role: "inspector" },
   { sap: "1463", username: "ahmed.salem", email: "ahmed.salem.1463@chloride-qms.local", name: "أحمد سالم", title: "مفتش الجودة", role: "inspector" },
   { sap: "125", username: "samy.nada", email: "samy.nada.125@chloride-qms.local", name: "سامي ندا", title: "مفتش الجودة", role: "inspector" },
@@ -163,7 +164,7 @@ const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
   { sap: "158", username: "mohamed.ismail", email: "mohamed.ismail.158@chloride-qms.local", name: "محمد إسماعيل", title: "مفتش الجودة", role: "inspector" },
 ];
 
-const ALL_QUALITY_MEMBERS: QualityTeamMember[] = [
+const ALL_PROFILES: TeamProfile[] = [
   ...QUALITY_MANAGERS,
   ...QUALITY_SUPERVISORS,
   ...INSPECTOR_DIRECTORY,
@@ -215,8 +216,8 @@ type FlattenedRow = InspectionItem & {
 };
 
 export const Route = createFileRoute("/reports/new")({
-  head: () => pageMeta("نظام إدارة الجودة — كلورايد"),
-  component: QualityManagementApp,
+  head: () => pageMeta("تقارير الفحص والتوالف — كلورايد"),
+  component: ReportsNewPage,
 });
 
 const cardStyle: CSSProperties = {
@@ -294,6 +295,73 @@ const primaryBtnStyle: CSSProperties = {
   whiteSpace: "nowrap",
 };
 
+function resolveSessionUser(): ActiveUser {
+  const fallback: ActiveUser = {
+    username: "inspector",
+    email: "inspector@chloride.com",
+    name: "مفتش الجودة",
+    title: "مفتش الجودة",
+    role: "inspector",
+    loggedInAt: new Date().toISOString(),
+  };
+
+  try {
+    const keysToCheck = [...SESSION_KEYS, ...Object.keys(localStorage)];
+    for (const key of keysToCheck) {
+      const raw = localStorage.getItem(key);
+      if (!raw || !raw.startsWith("{")) continue;
+      const parsed = JSON.parse(raw);
+      const candidate = parsed?.user || parsed?.session || parsed;
+      if (!candidate || (!candidate.email && !candidate.name && !candidate.username)) {
+        continue;
+      }
+
+      const emailLower = String(candidate.email || "").trim().toLowerCase();
+      const usernameLower = String(candidate.username || "").trim().toLowerCase();
+      const matched = ALL_PROFILES.find(
+        (p) =>
+          (emailLower && p.email.toLowerCase() === emailLower) ||
+          (usernameLower && p.username.toLowerCase() === usernameLower)
+      );
+
+      if (matched) {
+        return {
+          username: matched.username,
+          email: candidate.email || matched.email,
+          name: candidate.name || matched.name,
+          title: candidate.title || matched.title,
+          role: candidate.role || matched.role,
+          loggedInAt: candidate.loggedInAt || new Date().toISOString(),
+        };
+      }
+
+      return {
+        username: candidate.username || emailLower.split("@")[0] || "inspector",
+        email: candidate.email || "",
+        name: candidate.name || "مفتش الجودة",
+        title: candidate.title || "مفتش الجودة",
+        role: candidate.role || "inspector",
+        loggedInAt: candidate.loggedInAt || new Date().toISOString(),
+      };
+    }
+  } catch {
+    // تجاهل أخطاء التخزين المحلي
+  }
+
+  return fallback;
+}
+
+function buildWelcomeMessage(user: ActiveUser): string {
+  const hour = new Date(user.loggedInAt || Date.now()).getHours();
+  const isMorning = hour < 12;
+  if (user.role === "manager") {
+    return isMorning
+      ? `يا صباح الخير ياريس — أهلاً بك يا أستاذ ${user.name} (${user.title})`
+      : `يا مساء الخير ياريس — أهلاً بك يا أستاذ ${user.name} (${user.title})`;
+  }
+  return `أهلاً بك يا ${user.name} (${user.title})`;
+}
+
 function parseNum(val?: string): number {
   if (!val) return 0;
   const match = String(val).match(/-?\d+(\.\d+)?/);
@@ -318,17 +386,6 @@ function formatScrapRate(scrap: number, baseVolume: number): string {
   if (scrap <= 0 || baseVolume <= 0) return "0.0%";
   const rate = (scrap / (scrap + baseVolume)) * 100;
   return `${rate.toFixed(1)}%`;
-}
-
-function buildWelcomeMessage(session: ActiveSession): string {
-  const hour = new Date(session.loggedInAt || Date.now()).getHours();
-  const isMorning = hour < 12;
-  if (session.role === "manager") {
-    return isMorning
-      ? `يا صباح الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`
-      : `يا مساء الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`;
-  }
-  return `أهلاً بك يا ${session.name} (${session.title})`;
 }
 
 function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
@@ -439,148 +496,6 @@ function exportRowsToCsv(rows: FlattenedRow[]) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-}
-
-function LoginScreen({
-  onLoginSuccess,
-}: {
-  onLoginSuccess: (session: ActiveSession) => void;
-}) {
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const cleanInput = identifier.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    if (!cleanInput || !cleanPass) {
-      setError("من فضلك أدخل اسم المستخدم الإنجليزي أو البريد الإلكتروني وكلمة المرور.");
-      return;
-    }
-
-    const member = ALL_QUALITY_MEMBERS.find(
-      (m) =>
-        m.username.toLowerCase() === cleanInput ||
-        m.email.toLowerCase() === cleanInput
-    );
-    if (!member) {
-      setError("اسم المستخدم أو البريد الإلكتروني غير موجود في دليل فريق الجودة.");
-      return;
-    }
-
-    if (cleanPass !== SHARED_PASSWORD) {
-      setError("كلمة المرور غير صحيحة.");
-      return;
-    }
-
-    const session: ActiveSession = {
-      username: member.username,
-      email: member.email,
-      name: member.name,
-      title: member.title,
-      role: member.role,
-      loggedInAt: new Date().toISOString(),
-    };
-    saveJson(SESSION_KEY, session);
-    setError(null);
-    onLoginSuccess(session);
-  }
-
-  return (
-    <div
-      dir="rtl"
-      style={{
-        maxWidth: 460,
-        margin: "48px auto",
-        padding: "0 16px",
-        color: "#0f172a",
-        boxSizing: "border-box",
-      }}
-    >
-      <section style={cardStyle}>
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              borderRadius: 14,
-              background: "#0f172a",
-              color: "#ffffff",
-              marginBottom: 10,
-            }}
-          >
-            <Lock size={22} />
-          </div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
-            نظام إدارة الجودة — كلورايد
-          </h1>
-          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
-            الدخول باليوزر نيم الإنجليزي أو البريد الإلكتروني مع كلمة المرور الموحدة
-          </p>
-        </div>
-
-        {error ? (
-          <div
-            style={{
-              marginBottom: 14,
-              padding: "10px 12px",
-              borderRadius: 10,
-              background: "#fef2f2",
-              border: "1px solid #fecaca",
-              color: "#991b1b",
-              fontSize: 13,
-              fontWeight: 700,
-            }}
-          >
-            {error}
-          </div>
-        ) : null}
-
-        <form
-          onSubmit={handleSubmit}
-          style={{ display: "flex", flexDirection: "column", gap: 14 }}
-        >
-          <label style={{ ...fieldBoxStyle, flex: "none" }}>
-            <span>اسم المستخدم الإنجليزي أو البريد الإلكتروني</span>
-            <input
-              type="text"
-              dir="ltr"
-              autoComplete="username"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="mohamed.ramadan أو mohamed.ramadan@chloride-qms.local"
-              style={inputControlStyle}
-            />
-          </label>
-
-          <label style={{ ...fieldBoxStyle, flex: "none" }}>
-            <span>كلمة المرور</span>
-            <input
-              type="password"
-              dir="ltr"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              style={inputControlStyle}
-            />
-          </label>
-
-          <button
-            type="submit"
-            style={{ ...primaryBtnStyle, width: "100%", padding: "12px 16px" }}
-          >
-            دخول للنظام
-          </button>
-        </form>
-      </section>
-    </div>
-  );
 }
 
 function WeeklyAttendanceTable({
@@ -965,7 +880,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
           </h2>
         </div>
         <span style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
-          إجمالي الأعضاء: {ALL_QUALITY_MEMBERS.length}
+          إجمالي الأعضاء: {ALL_PROFILES.length}
         </span>
       </div>
 
@@ -1712,9 +1627,11 @@ function HallFields({
   );
 }
 
-function QualityManagementApp() {
+function ReportsNewPage() {
   const todayStr = new Date().toISOString().slice(0, 10);
-  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<ActiveUser>(() =>
+    resolveSessionUser()
+  );
   const [models, setModels] = useState<string[]>(DEFAULT_MODELS);
   const [defects, setDefects] = useState<string[]>(DEFAULT_DEFECTS);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
@@ -1742,30 +1659,16 @@ function QualityManagementApp() {
   } | null>(null);
 
   useEffect(() => {
-    setSession(loadJson<ActiveSession | null>(SESSION_KEY, null));
+    setCurrentUser(resolveSessionUser());
     setModels(loadJson<string[]>(MODELS_KEY, DEFAULT_MODELS));
     setDefects(loadJson<string[]>(DEFECTS_KEY, DEFAULT_DEFECTS));
     setSavedReports(loadJson<SavedReport[]>(REPORTS_KEY, []));
     setWeeklyGrid(loadJson<WeeklyAttendanceGrid>(WEEKLY_ATTENDANCE_KEY, {}));
   }, []);
 
-  if (!session) {
-    return <LoginScreen onLoginSuccess={(next) => setSession(next)} />;
-  }
-
-  const isManager = session.role === "manager";
-  const isSupervisor = session.role === "supervisor";
-  const isInspector = session.role === "inspector";
-
-  function handleLogout() {
-    try {
-      localStorage.removeItem(SESSION_KEY);
-    } catch {
-      // تجاهل أخطاء التخزين المحلي
-    }
-    setSession(null);
-    setEditingReportId(null);
-  }
+  const isManager = currentUser.role === "manager";
+  const isSupervisor = currentUser.role === "supervisor";
+  const isInspector = currentUser.role === "inspector";
 
   function updateModels(next: string[]) {
     if (!isSupervisor) return;
@@ -1848,7 +1751,7 @@ function QualityManagementApp() {
   function canEditReport(report: SavedReport): boolean {
     if (isSupervisor) return true;
     if (isInspector) {
-      return report.createdByUsername === session?.username;
+      return report.createdByUsername === currentUser.username;
     }
     return false;
   }
@@ -1877,7 +1780,7 @@ function QualityManagementApp() {
   }
 
   function persistReport(status: "draft" | "submitted") {
-    if (isManager || !session) return;
+    if (isManager) return;
     const normalizedItems = items.map((it) => ({ ...it, hall: area }));
     const nowIso = new Date().toISOString();
 
@@ -1914,9 +1817,9 @@ function QualityManagementApp() {
       date: reportDate,
       shift,
       area,
-      createdBy: session.name,
-      createdByUsername: session.username,
-      createdByRole: session.role,
+      createdBy: currentUser.name,
+      createdByUsername: currentUser.username,
+      createdByRole: currentUser.role,
       items: normalizedItems,
       savedAt: nowIso,
     };
@@ -1935,7 +1838,7 @@ function QualityManagementApp() {
   }
 
   const visibleReports = isInspector
-    ? savedReports.filter((r) => r.createdByUsername === session.username)
+    ? savedReports.filter((r) => r.createdByUsername === currentUser.username)
     : savedReports;
 
   return (
@@ -1949,24 +1852,6 @@ function QualityManagementApp() {
         boxSizing: "border-box",
       }}
     >
-      <div style={{ marginBottom: 12 }}>
-        <Link
-          to="/reports"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            fontSize: 13,
-            fontWeight: 700,
-            color: "#334155",
-            textDecoration: "none",
-          }}
-        >
-          <span>تقارير الفحص</span>
-          <ArrowLeft size={16} />
-        </Link>
-      </div>
-
       <section
         style={{
           ...cardStyle,
@@ -1982,7 +1867,7 @@ function QualityManagementApp() {
       >
         <div>
           <div style={{ fontSize: 17, fontWeight: 800 }}>
-            {buildWelcomeMessage(session)}
+            {buildWelcomeMessage(currentUser)}
           </div>
           <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 4 }}>
             {isManager
@@ -1993,19 +1878,19 @@ function QualityManagementApp() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
+        <Link
+          to="/"
           style={{
             ...secondaryBtnStyle,
             background: "#1e293b",
             color: "#ffffff",
             borderColor: "#475569",
+            textDecoration: "none",
           }}
         >
-          <LogOut size={15} />
-          <span>تسجيل الخروج</span>
-        </button>
+          <Home size={15} />
+          <span>الواجهة الرئيسية</span>
+        </Link>
       </section>
 
       {feedback ? (
@@ -2027,13 +1912,16 @@ function QualityManagementApp() {
 
       {isManager || isSupervisor ? (
         <>
-          <AnalyticsAndHallsDashboard reports={savedReports} role={session.role} />
+          <AnalyticsAndHallsDashboard
+            reports={savedReports}
+            role={currentUser.role}
+          />
           <WeeklyAttendanceTable
-            role={session.role}
+            role={currentUser.role}
             grid={weeklyGrid}
             onChangeGrid={setWeeklyGrid}
           />
-          <QualityTeamDirectoryCard role={session.role} />
+          <QualityTeamDirectoryCard role={currentUser.role} />
         </>
       ) : null}
 
