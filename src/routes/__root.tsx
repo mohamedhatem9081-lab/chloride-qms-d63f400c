@@ -8,53 +8,150 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  ShieldCheck,
+  ClipboardCheck,
+  SearchCheck,
+  LogOut,
+  UserPlus,
+  Trash2,
+  Users,
+  Lock,
+} from "lucide-react";
 
 import appCss from "../styles.css?url";
 import { AppShell } from "../components/qms/shell";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
-const SESSION_KEY = "chloride_qms_session_v1";
-const USERS_KEY = "chloride_qms_users_v1";
+const SESSION_KEY = "chloride_qms_session_v2";
+const ACCOUNTS_KEY = "chloride_qms_accounts_v2";
 
-type StoredUser = {
+export type UserRole = "manager" | "supervisor" | "inspector";
+
+export type AccountRecord = {
   email: string;
   password: string;
   name: string;
-  role: string;
+  role: UserRole;
+  active: boolean;
 };
 
-type SessionUser = {
+export type SessionUser = {
   email: string;
   name: string;
-  role: string;
+  role: UserRole;
 };
 
-const DEFAULT_USERS: Record<string, StoredUser> = {
-  admin: {
-    email: "admin",
-    password: "1234",
-    name: "مشرف الجودة",
-    role: "مدير النظام",
+const ROLE_META: Record<
+  UserRole,
+  {
+    label: string;
+    badgeBg: string;
+    bannerBg: string;
+    borderColor: string;
+    summary: string;
+    quickLinks: { label: string; to: string }[];
+    canManageCatalog: boolean;
+    canManageAccounts: boolean;
+    canApproveReports: boolean;
+  }
+> = {
+  manager: {
+    label: "مدير",
+    badgeBg: "bg-amber-100 text-amber-900 border-amber-300",
+    bannerBg: "bg-amber-50/90",
+    borderColor: "border-amber-200",
+    summary: "واجهة الإدارة والمتابعة الشاملة: مراجعة التقارير، العيوب الحرجة، واعتماد القرارات.",
+    quickLinks: [
+      { label: "لوحة المدير", to: "/manager" },
+      { label: "التقارير", to: "/reports" },
+      { label: "العيوب والمشاكل", to: "/issues" },
+      { label: "الإعدادات", to: "/settings" },
+    ],
+    canManageCatalog: true,
+    canManageAccounts: true,
+    canApproveReports: true,
+  },
+  supervisor: {
+    label: "مشرف جودة",
+    badgeBg: "bg-sky-100 text-sky-900 border-sky-300",
+    bannerBg: "bg-sky-50/90",
+    borderColor: "border-sky-200",
+    summary: "واجهة الإشراف والورديات: إضافة وتعديل الطرازات والعيوب، متابعة الفحص والحجز.",
+    quickLinks: [
+      { label: "تقرير فحص جديد", to: "/reports/new" },
+      { label: "تقارير الفحص", to: "/reports" },
+      { label: "العيوب", to: "/issues" },
+      { label: "لوحة المدير", to: "/manager" },
+    ],
+    canManageCatalog: true,
+    canManageAccounts: false,
+    canApproveReports: false,
+  },
+  inspector: {
+    label: "مفتش جودة",
+    badgeBg: "bg-emerald-100 text-emerald-900 border-emerald-300",
+    bannerBg: "bg-emerald-50/90",
+    borderColor: "border-emerald-200",
+    summary: "واجهة الفحص الميداني: تسجيل بنود الفحص اليومي، اختيار الطراز والعيب، وتوثيق الملاحظات.",
+    quickLinks: [
+      { label: "شاشة المفتش", to: "/inspector" },
+      { label: "تقرير فحص جديد", to: "/reports/new" },
+      { label: "العيوب", to: "/issues" },
+    ],
+    canManageCatalog: false,
+    canManageAccounts: false,
+    canApproveReports: false,
   },
 };
 
-function loadUsers(): Record<string, StoredUser> {
+// عدّل أو أضف الحسابات التي تصدرها أنت هنا (لا يوجد تسجيل ذاتي من الخارج)
+const INITIAL_ACCOUNTS: Record<string, AccountRecord> = {
+  "manager@chloride.com": {
+    email: "manager@chloride.com",
+    password: "111",
+    name: "مدير الجودة",
+    role: "manager",
+    active: true,
+  },
+  "supervisor@chloride.com": {
+    email: "supervisor@chloride.com",
+    password: "222",
+    name: "مشرف الوردية",
+    role: "supervisor",
+    active: true,
+  },
+  "inspector@chloride.com": {
+    email: "inspector@chloride.com",
+    password: "333",
+    name: "مفتش الفحص",
+    role: "inspector",
+    active: true,
+  },
+};
+
+function loadAccounts(): Record<string, AccountRecord> {
   try {
-    const raw = localStorage.getItem(USERS_KEY);
-    if (!raw) return DEFAULT_USERS;
-    const parsed = JSON.parse(raw) as Record<string, StoredUser>;
-    return { ...DEFAULT_USERS, ...parsed };
+    const raw = localStorage.getItem(ACCOUNTS_KEY);
+    if (!raw) return INITIAL_ACCOUNTS;
+    const parsed = JSON.parse(raw) as Record<string, AccountRecord>;
+    return Object.keys(parsed).length > 0 ? parsed : INITIAL_ACCOUNTS;
   } catch {
-    return DEFAULT_USERS;
+    return INITIAL_ACCOUNTS;
   }
 }
 
-function saveUsers(users: Record<string, StoredUser>) {
+function saveAccounts(accounts: Record<string, AccountRecord>) {
   try {
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
   } catch {
-    // تجاهل أي خطأ في التخزين المحلي
+    // تجاهل أخطاء التخزين المحلي
   }
 }
 
@@ -139,33 +236,24 @@ function SplashScreen() {
 }
 
 function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [users, setUsers] = useState<Record<string, StoredUser>>(() => loadUsers());
-
-  const [name, setName] = useState("");
-  const [role, setRole] = useState("فني جودة");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [successMsg, setSuccessMsg] = useState("");
 
-  function switchMode(nextMode: "login" | "register") {
-    setMode(nextMode);
-    setError("");
-    setSuccessMsg("");
-  }
-
-  function handleLoginSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const key = email.trim().toLowerCase();
-    const currentUsers = loadUsers();
-    setUsers(currentUsers);
-    const record = currentUsers[key];
+    const accounts = loadAccounts();
+    const record = accounts[key];
 
     if (!record || record.password !== password) {
-      setError("البريد الإلكتروني أو كلمة المرور غير صحيحة");
-      setSuccessMsg("");
+      setError("بيانات الدخول غير صحيحة أو الحساب غير موجود");
+      return;
+    }
+
+    if (!record.active) {
+      setError("هذا الحساب موقوف، تواصل مع الإدارة");
       return;
     }
 
@@ -174,52 +262,6 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
       email: record.email,
       name: record.name,
       role: record.role,
-    });
-  }
-
-  function handleRegisterSubmit(e: FormEvent) {
-    e.preventDefault();
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanRole = role.trim() || "مستخدم";
-
-    if (!cleanName) {
-      setError("من فضلك اكتب الاسم الكامل");
-      return;
-    }
-
-    if (!cleanEmail) {
-      setError("من فضلك اكتب البريد الإلكتروني");
-      return;
-    }
-
-    if (password.length < 4) {
-      setError("كلمة المرور يجب أن تكون 4 أحرف أو أرقام على الأقل");
-      return;
-    }
-
-    if (users[cleanEmail]) {
-      setError("هذا البريد الإلكتروني مسجّل بالفعل، جرّب تسجيل الدخول");
-      return;
-    }
-
-    const newUser: StoredUser = {
-      email: cleanEmail,
-      password,
-      name: cleanName,
-      role: cleanRole,
-    };
-
-    const updated = { ...users, [cleanEmail]: newUser };
-    setUsers(updated);
-    saveUsers(updated);
-
-    setError("");
-    setSuccessMsg("تم إنشاء الحساب بنجاح، جاري الدخول...");
-    onLogin({
-      email: newUser.email,
-      name: newUser.name,
-      role: newUser.role,
     });
   }
 
@@ -238,89 +280,20 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
           </div>
           <h1 className="mt-4 text-xl font-bold text-slate-900">CHLORIDE QMS</h1>
           <p className="mt-1 text-xs text-slate-500">
-            {mode === "login"
-              ? "تسجيل الدخول إلى نظام إدارة الجودة"
-              : "إنشاء حساب جديد للوصول إلى النظام"}
+            الدخول مقتصر على الحسابات المعتمدة من الإدارة
           </p>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => switchMode("login")}
-            className={`rounded-lg py-2 transition ${
-              mode === "login"
-                ? "bg-[#0f172a] text-white shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            تسجيل دخول
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode("register")}
-            className={`rounded-lg py-2 transition ${
-              mode === "register"
-                ? "bg-[#0f172a] text-white shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            حساب جديد
-          </button>
-        </div>
-
-        <form
-          onSubmit={mode === "login" ? handleLoginSubmit : handleRegisterSubmit}
-          className="mt-5 space-y-4"
-        >
-          {mode === "register" ? (
-            <>
-              <div>
-                <label
-                  htmlFor="qms-name"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  الاسم الكامل
-                </label>
-                <input
-                  id="qms-name"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="مثال: محمد حاتم"
-                  required
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="qms-role"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  المسمى الوظيفي / القسم
-                </label>
-                <input
-                  id="qms-role"
-                  type="text"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  placeholder="مثال: مشرف جودة"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
-                />
-              </div>
-            </>
-          ) : null}
-
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label
-              htmlFor="qms-email"
+              htmlFor="qms-login-email"
               className="mb-1.5 block text-xs font-semibold text-slate-700"
             >
-              البريد الإلكتروني
+              البريد الإلكتروني أو كود الحساب
             </label>
             <input
-              id="qms-email"
+              id="qms-login-email"
               type="text"
               autoComplete="username"
               value={email}
@@ -333,16 +306,16 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
 
           <div>
             <label
-              htmlFor="qms-password"
+              htmlFor="qms-login-password"
               className="mb-1.5 block text-xs font-semibold text-slate-700"
             >
               كلمة المرور
             </label>
             <div className="relative">
               <input
-                id="qms-password"
+                id="qms-login-password"
                 type={showPassword ? "text" : "password"}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -365,20 +338,287 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
             </p>
           ) : null}
 
-          {successMsg ? (
-            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
-              {successMsg}
-            </p>
-          ) : null}
-
           <button
             type="submit"
             className="w-full rounded-lg bg-[#0f172a] py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
           >
-            {mode === "login" ? "دخول" : "إنشاء الحساب والدخول"}
+            دخول
           </button>
         </form>
+
+        <div className="mt-5 flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-500">
+          <Lock size={13} />
+          <span>لا يوجد إنشاء حساب ذاتي — اطلب حسابك من المسؤول</span>
+        </div>
       </div>
+    </div>
+  );
+}
+
+function RoleIcon({ role }: { role: UserRole }) {
+  if (role === "manager") return <ShieldCheck size={18} />;
+  if (role === "supervisor") return <ClipboardCheck size={18} />;
+  return <SearchCheck size={18} />;
+}
+
+function AccountManagerModal({
+  onClose,
+  currentEmail,
+}: {
+  onClose: () => void;
+  currentEmail: string;
+}) {
+  const [accounts, setAccounts] = useState<Record<string, AccountRecord>>(() =>
+    loadAccounts()
+  );
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<UserRole>("inspector");
+  const [message, setMessage] = useState("");
+
+  function updateAll(next: Record<string, AccountRecord>) {
+    setAccounts(next);
+    saveAccounts(next);
+  }
+
+  function handleCreateAccount(e: FormEvent) {
+    e.preventDefault();
+    const cleanName = newName.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+    const cleanPass = newPassword.trim();
+
+    if (!cleanName || !cleanEmail || !cleanPass) {
+      setMessage("أدخل الاسم والإيميل وكلمة المرور.");
+      return;
+    }
+
+    const next: Record<string, AccountRecord> = {
+      ...accounts,
+      [cleanEmail]: {
+        email: cleanEmail,
+        password: cleanPass,
+        name: cleanName,
+        role: newRole,
+        active: true,
+      },
+    };
+
+    updateAll(next);
+    setNewName("");
+    setNewEmail("");
+    setNewPassword("");
+    setMessage(`تم حفظ حساب ${cleanName} (${ROLE_META[newRole].label}).`);
+  }
+
+  function handleToggleActive(targetEmail: string) {
+    if (targetEmail === currentEmail) {
+      setMessage("لا يمكنك إيقاف حسابك الحالي.");
+      return;
+    }
+    const target = accounts[targetEmail];
+    if (!target) return;
+    const next = {
+      ...accounts,
+      [targetEmail]: { ...target, active: !target.active },
+    };
+    updateAll(next);
+  }
+
+  function handleDelete(targetEmail: string) {
+    if (targetEmail === currentEmail) {
+      setMessage("لا يمكنك حذف حسابك الحالي.");
+      return;
+    }
+    const next = { ...accounts };
+    delete next[targetEmail];
+    updateAll(next);
+  }
+
+  const list = Object.values(accounts);
+
+  return (
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+    >
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+        <div className="flex items-center justify-between border-b pb-3">
+          <div className="flex items-center gap-2">
+            <Users size={20} />
+            <h2 className="text-base font-bold">إدارة الحسابات والصلاحيات</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border px-3 py-1 text-xs font-semibold hover:bg-slate-100"
+          >
+            إغلاق
+          </button>
+        </div>
+
+        <form onSubmit={handleCreateAccount} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="اسم الموظف"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="text"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder="البريد الإلكتروني للحساب"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="text"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="كلمة المرور التي ستعطيها له"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <select
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value as UserRole)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="manager">مدير</option>
+            <option value="supervisor">مشرف جودة</option>
+            <option value="inspector">مفتش جودة</option>
+          </select>
+          <button
+            type="submit"
+            className="sm:col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#0f172a] py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            <UserPlus size={16} />
+            حفظ الحساب وإصداره
+          </button>
+        </form>
+
+        {message ? (
+          <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+            {message}
+          </p>
+        ) : null}
+
+        <div className="mt-5 space-y-2">
+          <h3 className="text-xs font-bold text-slate-500">
+            الحسابات الحالية ({list.length})
+          </h3>
+          {list.map((acc) => (
+            <div
+              key={acc.email}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs"
+            >
+              <div>
+                <div className="font-bold text-slate-900">
+                  {acc.name}{" "}
+                  <span
+                    className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-[11px] ${
+                      ROLE_META[acc.role].badgeBg
+                    }`}
+                  >
+                    {ROLE_META[acc.role].label}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-slate-500">
+                  الحساب: {acc.email} — كلمة السر: {acc.password}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleActive(acc.email)}
+                  className={`rounded-lg border px-2.5 py-1 font-semibold ${
+                    acc.active
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      : "border-amber-200 bg-amber-50 text-amber-700"
+                  }`}
+                >
+                  {acc.active ? "نشط" : "موقوف"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(acc.email)}
+                  aria-label={`حذف ${acc.email}`}
+                  className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RoleWorkspaceHeader({
+  user,
+  onLogout,
+  onOpenAccounts,
+}: {
+  user: SessionUser;
+  onLogout: () => void;
+  onOpenAccounts: () => void;
+}) {
+  const meta = ROLE_META[user.role];
+
+  return (
+    <div
+      dir="rtl"
+      className={`mx-auto mt-3 max-w-6xl rounded-2xl border px-4 py-3 shadow-xs ${meta.bannerBg} ${meta.borderColor}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${meta.badgeBg}`}
+          >
+            <RoleIcon role={user.role} />
+            واجهة {meta.label}
+          </span>
+          <span className="text-sm font-bold text-slate-900">{user.name}</span>
+          <span className="hidden text-xs text-slate-500 sm:inline">({user.email})</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {meta.quickLinks.map((ql) => (
+            <Link
+              key={ql.to}
+              to={ql.to}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              {ql.label}
+            </Link>
+          ))}
+
+          {meta.canManageAccounts ? (
+            <button
+              type="button"
+              onClick={onOpenAccounts}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f172a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              <Users size={14} />
+              إدارة الحسابات
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+          >
+            <LogOut size={14} />
+            خروج
+          </button>
+        </div>
+      </div>
+
+      <p className="mt-2 text-xs text-slate-700">{meta.summary}</p>
     </div>
   );
 }
@@ -446,12 +686,16 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const [showSplash, setShowSplash] = useState(true);
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [showAccountsModal, setShowAccountsModal] = useState(false);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(SESSION_KEY);
       if (saved) {
-        setUser(JSON.parse(saved) as SessionUser);
+        const parsed = JSON.parse(saved) as SessionUser;
+        if (parsed && ROLE_META[parsed.role]) {
+          setUser(parsed);
+        }
       }
     } catch {
       // تجاهل أي خطأ في قراءة الجلسة المحفوظة
@@ -475,6 +719,7 @@ function RootComponent() {
 
   function handleLogout() {
     setUser(null);
+    setShowAccountsModal(false);
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch {
@@ -493,16 +738,19 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppShell>
+        <RoleWorkspaceHeader
+          user={user}
+          onLogout={handleLogout}
+          onOpenAccounts={() => setShowAccountsModal(true)}
+        />
         <Outlet />
       </AppShell>
-      <button
-        type="button"
-        onClick={handleLogout}
-        title="تسجيل الخروج"
-        className="fixed bottom-4 left-4 z-40 rounded-full border border-slate-300 bg-white/95 px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-md backdrop-blur hover:bg-slate-100"
-      >
-        خروج ({user.name})
-      </button>
+      {showAccountsModal && ROLE_META[user.role].canManageAccounts ? (
+        <AccountManagerModal
+          onClose={() => setShowAccountsModal(false)}
+          currentEmail={user.email}
+        />
+      ) : null}
     </QueryClientProvider>
   );
 }
