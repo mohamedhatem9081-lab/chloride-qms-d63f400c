@@ -8,9 +8,6 @@ import {
   Save,
   Send,
   Settings2,
-  CheckCircle2,
-  AlertTriangle,
-  ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -192,8 +189,7 @@ function NewReport() {
       setFeedback({ type: "error", text: "هذا الطراز مضاف بالفعل." });
       return;
     }
-    const next = [...models, clean];
-    updateModels(next);
+    updateModels([...models, clean]);
     setNewModelInput("");
     setFeedback({ type: "success", text: `تم إضافة الطراز "${clean}" بنجاح.` });
   }
@@ -203,8 +199,7 @@ function NewReport() {
     const clean = editingModelValue.trim();
     if (!clean) return;
     const oldModel = models[index];
-    const next = models.map((m, i) => (i === index ? clean : m));
-    updateModels(next);
+    updateModels(models.map((m, i) => (i === index ? clean : m)));
     setItems((prev) =>
       prev.map((item) => (item.model === oldModel ? { ...item, model: clean } : item))
     );
@@ -216,11 +211,8 @@ function NewReport() {
   function handleDeleteModel(index: number) {
     if (!canManageCatalog) return;
     const target = models[index];
-    const next = models.filter((_, i) => i !== index);
-    updateModels(next);
-    if (editingModelIndex === index) {
-      setEditingModelIndex(null);
-    }
+    updateModels(models.filter((_, i) => i !== index));
+    if (editingModelIndex === index) setEditingModelIndex(null);
     setFeedback({ type: "success", text: `تم حذف الطراز "${target}".` });
   }
 
@@ -233,8 +225,7 @@ function NewReport() {
       setFeedback({ type: "error", text: "هذا العيب مضاف بالفعل." });
       return;
     }
-    const next = [...defects, clean];
-    updateDefects(next);
+    updateDefects([...defects, clean]);
     setNewDefectInput("");
     setFeedback({ type: "success", text: `تم إضافة العيب "${clean}" بنجاح.` });
   }
@@ -244,8 +235,7 @@ function NewReport() {
     const clean = editingDefectValue.trim();
     if (!clean) return;
     const oldDefect = defects[index];
-    const next = defects.map((d, i) => (i === index ? clean : d));
-    updateDefects(next);
+    updateDefects(defects.map((d, i) => (i === index ? clean : d)));
     setItems((prev) =>
       prev.map((item) => (item.defect === oldDefect ? { ...item, defect: clean } : item))
     );
@@ -257,11 +247,8 @@ function NewReport() {
   function handleDeleteDefect(index: number) {
     if (!canManageCatalog) return;
     const target = defects[index];
-    const next = defects.filter((_, i) => i !== index);
-    updateDefects(next);
-    if (editingDefectIndex === index) {
-      setEditingDefectIndex(null);
-    }
+    updateDefects(defects.filter((_, i) => i !== index));
+    if (editingDefectIndex === index) setEditingDefectIndex(null);
     setFeedback({ type: "success", text: `تم حذف العيب "${target}".` });
   }
 
@@ -332,7 +319,7 @@ function NewReport() {
       : "مفتش";
 
   return (
-    <div className="page-content space-y-6">
+    <div dir="rtl" className="page-content" style={{ maxWidth: 960, margin: "0 auto", padding: 16 }}>
       <Link to="/reports" className="text-link">
         تقارير الفحص <ArrowLeft size={16} />
       </Link>
@@ -358,53 +345,50 @@ function NewReport() {
             {showCatalogManager ? "إخفاء إدارة الطرازات والعيوب" : "إدارة الطرازات والعيوب"}
           </button>
         ) : (
-          <span className="subtle-chip inline-flex items-center gap-1.5">
-            <ShieldAlert size={14} />
-            وضع المفتش: إدخال الفحص فقط
-          </span>
+          <span className="subtle-chip">وضع المفتش: إدخال الفحص فقط</span>
         )}
       </div>
 
       {feedback ? (
         <div
-          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
-            feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-700"
-          }`}
+          style={{
+            marginBottom: 16,
+            padding: "12px 14px",
+            borderRadius: 10,
+            fontSize: 14,
+            fontWeight: 600,
+            background: feedback.type === "success" ? "#ecfdf5" : "#fef2f2",
+            color: feedback.type === "success" ? "#065f46" : "#991b1b",
+            border: `1px solid ${feedback.type === "success" ? "#a7f3d0" : "#fecaca"}`,
+          }}
         >
-          {feedback.type === "success" ? (
-            <CheckCircle2 size={18} />
-          ) : (
-            <AlertTriangle size={18} />
-          )}
-          <span>{feedback.text}</span>
+          {feedback.text}
         </div>
       ) : null}
 
       {canManageCatalog && showCatalogManager ? (
-        <section className="panel space-y-6">
+        <section className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-heading">
             <h2>
               <Settings2 size={20} />
-              إضافة وتعديل الطرازات والعيوب (صلاحية {roleLabel})
+              إضافة وتعديل الطرازات والعيوب ({roleLabel})
             </h2>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            {/* إدارة الطرازات */}
-            <div className="space-y-3 rounded-xl border border-slate-200 p-4">
-              <h3 className="text-sm font-bold text-slate-900">
+          <div className="form-grid">
+            {/* الطرازات */}
+            <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
+              <h3 style={{ marginTop: 0, marginBottom: 10, fontSize: 15 }}>
                 طرازات البطاريات ({models.length})
               </h3>
 
-              <form onSubmit={handleAddModel} className="flex gap-2">
+              <form onSubmit={handleAddModel} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                 <input
                   type="text"
                   value={newModelInput}
                   onChange={(e) => setNewModelInput(e.target.value)}
-                  placeholder="مثال: N70L MF أو N80L CACB"
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="مثال: N70L MF"
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #cbd5e1" }}
                 />
                 <button type="submit" className="primary-button">
                   <Plus size={16} />
@@ -412,78 +396,79 @@ function NewReport() {
                 </button>
               </form>
 
-              <ul className="space-y-2">
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {models.map((model, index) => (
-                  <li
+                  <div
                     key={`${model}-${index}`}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                    }}
                   >
                     {editingModelIndex === index ? (
-                      <>
+                      <div style={{ display: "flex", gap: 6, width: "100%" }}>
                         <input
                           type="text"
                           value={editingModelValue}
                           onChange={(e) => setEditingModelValue(e.target.value)}
-                          className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+                          style={{ flex: 1, padding: "4px 8px", borderRadius: 6, border: "1px solid #94a3b8" }}
                         />
-                        <button
-                          type="button"
-                          onClick={() => handleSaveModelEdit(index)}
-                          className="rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white"
-                        >
+                        <button type="button" className="filter-button" onClick={() => handleSaveModelEdit(index)}>
                           حفظ
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingModelIndex(null)}
-                          className="rounded border px-2 py-1 text-xs"
-                        >
+                        <button type="button" className="filter-button" onClick={() => setEditingModelIndex(null)}>
                           إلغاء
                         </button>
-                      </>
+                      </div>
                     ) : (
                       <>
-                        <span className="font-medium text-slate-800">{model}</span>
-                        <div className="flex items-center gap-2">
+                        <span style={{ fontWeight: 600 }}>{model}</span>
+                        <div style={{ display: "flex", gap: 8 }}>
                           <button
                             type="button"
+                            className="filter-button"
                             onClick={() => {
                               setEditingModelIndex(index);
                               setEditingModelValue(model);
                             }}
-                            className="text-xs font-semibold text-sky-700 hover:underline"
                           >
                             تعديل
                           </button>
                           <button
                             type="button"
+                            className="filter-button"
                             onClick={() => handleDeleteModel(index)}
                             aria-label={`حذف ${model}`}
-                            className="text-red-600 hover:text-red-800"
                           >
                             <Trash2 size={15} />
                           </button>
                         </div>
                       </>
                     )}
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
 
-            {/* إدارة العيوب */}
-            <div className="space-y-3 rounded-xl border border-slate-200 p-4">
-              <h3 className="text-sm font-bold text-slate-900">
+            {/* العيوب */}
+            <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
+              <h3 style={{ marginTop: 0, marginBottom: 10, fontSize: 15 }}>
                 أنواع / أكواد العيوب ({defects.length})
               </h3>
 
-              <form onSubmit={handleAddDefect} className="flex gap-2">
+              <form onSubmit={handleAddDefect} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                 <input
                   type="text"
                   value={newDefectInput}
                   onChange={(e) => setNewDefectInput(e.target.value)}
                   placeholder="مثال: ارتفاع حرارة الشحن"
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #cbd5e1" }}
                 />
                 <button type="submit" className="primary-button">
                   <Plus size={16} />
@@ -491,63 +476,64 @@ function NewReport() {
                 </button>
               </form>
 
-              <ul className="space-y-2">
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {defects.map((defect, index) => (
-                  <li
+                  <div
                     key={`${defect}-${index}`}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                    }}
                   >
                     {editingDefectIndex === index ? (
-                      <>
+                      <div style={{ display: "flex", gap: 6, width: "100%" }}>
                         <input
                           type="text"
                           value={editingDefectValue}
                           onChange={(e) => setEditingDefectValue(e.target.value)}
-                          className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+                          style={{ flex: 1, padding: "4px 8px", borderRadius: 6, border: "1px solid #94a3b8" }}
                         />
-                        <button
-                          type="button"
-                          onClick={() => handleSaveDefectEdit(index)}
-                          className="rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white"
-                        >
+                        <button type="button" className="filter-button" onClick={() => handleSaveDefectEdit(index)}>
                           حفظ
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingDefectIndex(null)}
-                          className="rounded border px-2 py-1 text-xs"
-                        >
+                        <button type="button" className="filter-button" onClick={() => setEditingDefectIndex(null)}>
                           إلغاء
                         </button>
-                      </>
+                      </div>
                     ) : (
                       <>
-                        <span className="font-medium text-slate-800">{defect}</span>
-                        <div className="flex items-center gap-2">
+                        <span style={{ fontWeight: 600 }}>{defect}</span>
+                        <div style={{ display: "flex", gap: 8 }}>
                           <button
                             type="button"
+                            className="filter-button"
                             onClick={() => {
                               setEditingDefectIndex(index);
                               setEditingDefectValue(defect);
                             }}
-                            className="text-xs font-semibold text-sky-700 hover:underline"
                           >
                             تعديل
                           </button>
                           <button
                             type="button"
+                            className="filter-button"
                             onClick={() => handleDeleteDefect(index)}
                             aria-label={`حذف ${defect}`}
-                            className="text-red-600 hover:text-red-800"
                           >
                             <Trash2 size={15} />
                           </button>
                         </div>
                       </>
                     )}
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           </div>
         </section>
@@ -561,199 +547,190 @@ function NewReport() {
           </h2>
         </div>
 
-        <div>
-          <div className="form-grid">
+        <div className="form-grid">
+          <label>
+            تاريخ التقرير
+            <input
+              type="date"
+              value={reportDate}
+              onChange={(e) => setReportDate(e.target.value)}
+            />
+          </label>
+
+          <label>
+            الوردية
+            <select value={shift} onChange={(e) => setShift(e.target.value)}>
+              <option value="">اختر الوردية</option>
+              <option value="الوردية الأولى">الوردية الأولى</option>
+              <option value="الوردية الثانية">الوردية الثانية</option>
+              <option value="الوردية الثالثة">الوردية الثالثة</option>
+            </select>
+          </label>
+
+          <label>
+            منطقة العمل
+            <select value={area} onChange={(e) => setArea(e.target.value)}>
+              <option value="">اختر منطقة العمل</option>
+              {[
+                "صالة التصنيع",
+                "صالة التجميع",
+                "صالة الشحن",
+                "المخزن الجاهز",
+                "مخزن الخامات",
+                "التعبئة والتغليف",
+              ].map((workArea) => (
+                <option key={workArea} value={workArea}>
+                  {workArea}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="form-section-title">
+          <h2>بنود الفحص ({items.length})</h2>
+          <button className="filter-button" type="button" onClick={handleAddItem}>
+            <Plus size={16} />
+            إضافة بند
+          </button>
+        </div>
+
+        {items.map((item, idx) => (
+          <div key={item.id} className="inspection-item" style={{ marginBottom: 16 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 10,
+              }}
+            >
+              <strong>بند فحص #{idx + 1}</strong>
+              {items.length > 1 ? (
+                <button
+                  type="button"
+                  className="filter-button"
+                  onClick={() => handleRemoveItem(item.id)}
+                >
+                  <Trash2 size={14} />
+                  حذف البند
+                </button>
+              ) : null}
+            </div>
+
+            <div className="form-grid">
+              <label>
+                الماكينة
+                <input
+                  value={item.machine}
+                  onChange={(e) => handleItemChange(item.id, "machine", e.target.value)}
+                  placeholder="اسم أو رقم الماكينة"
+                />
+              </label>
+
+              <label>
+                موديل البطارية
+                <select
+                  value={item.model}
+                  onChange={(e) => handleItemChange(item.id, "model", e.target.value)}
+                >
+                  <option value="">اختر طراز البطارية</option>
+                  {models.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                نوع العيب
+                <select
+                  value={item.defect}
+                  onChange={(e) => handleItemChange(item.id, "defect", e.target.value)}
+                >
+                  <option value="">اختر نوع العيب</option>
+                  {defects.map((defect) => (
+                    <option key={defect} value={defect}>
+                      {defect}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={item.critical}
+                  onChange={(e) => handleItemChange(item.id, "critical", e.target.checked)}
+                />
+                عيب حرج
+              </label>
+            </div>
+
             <label>
-              تاريخ التقرير
-              <input
-                type="date"
-                value={reportDate}
-                onChange={(e) => setReportDate(e.target.value)}
+              ملاحظات الفحص
+              <textarea
+                rows={3}
+                value={item.notes}
+                onChange={(e) => handleItemChange(item.id, "notes", e.target.value)}
+                placeholder="وصف الملاحظة أو العيب..."
               />
             </label>
 
             <label>
-              الوردية
-              <select value={shift} onChange={(e) => setShift(e.target.value)}>
-                <option value="">اختر الوردية</option>
-                <option value="الوردية الأولى">الوردية الأولى</option>
-                <option value="الوردية الثانية">الوردية الثانية</option>
-                <option value="الوردية الثالثة">الوردية الثالثة</option>
-              </select>
+              تفاصيل الحجز
+              <textarea
+                rows={2}
+                value={item.holdDetails}
+                onChange={(e) => handleItemChange(item.id, "holdDetails", e.target.value)}
+                placeholder="الكمية المحجوزة والإجراء المتخذ..."
+              />
             </label>
 
-            <label>
-              منطقة العمل
-              <select value={area} onChange={(e) => setArea(e.target.value)}>
-                <option value="">اختر منطقة العمل</option>
-                {[
-                  "صالة التصنيع",
-                  "صالة التجميع",
-                  "صالة الشحن",
-                  "المخزن الجاهز",
-                  "مخزن الخامات",
-                  "التعبئة والتغليف",
-                ].map((workArea) => (
-                  <option key={workArea} value={workArea}>
-                    {workArea}
-                  </option>
-                ))}
-              </select>
+            <label className="photo-upload" style={{ cursor: "pointer" }}>
+              <Camera size={22} />
+              <span>
+                {item.photoNames.length > 0
+                  ? `تم اختيار ${item.photoNames.length} صورة: ${item.photoNames.join("، ")}`
+                  : "إرفاق صور العيوب"}
+              </span>
+              <small>اختر صور العيوب من الجهاز</small>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files || []);
+                  handleItemChange(
+                    item.id,
+                    "photoNames",
+                    files.map((f) => f.name)
+                  );
+                }}
+              />
             </label>
           </div>
+        ))}
 
-          <div className="form-section-title">
-            <h2>بنود الفحص ({items.length})</h2>
-            <button className="filter-button" type="button" onClick={handleAddItem}>
-              <Plus size={16} />
-              إضافة بند
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            {items.map((item, idx) => (
-              <div key={item.id} className="inspection-item space-y-3">
-                <div className="flex items-center justify-between">
-                  <strong className="text-sm text-slate-800">بند فحص #{idx + 1}</strong>
-                  {items.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveItem(item.id)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"
-                    >
-                      <Trash2 size={14} />
-                      حذف البند
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="form-grid">
-                  <label>
-                    الماكينة
-                    <input
-                      value={item.machine}
-                      onChange={(e) =>
-                        handleItemChange(item.id, "machine", e.target.value)
-                      }
-                      placeholder="اسم أو رقم الماكينة"
-                    />
-                  </label>
-
-                  <label>
-                    موديل البطارية
-                    <select
-                      value={item.model}
-                      onChange={(e) =>
-                        handleItemChange(item.id, "model", e.target.value)
-                      }
-                    >
-                      <option value="">اختر طراز البطارية</option>
-                      {models.map((model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    نوع العيب
-                    <select
-                      value={item.defect}
-                      onChange={(e) =>
-                        handleItemChange(item.id, "defect", e.target.value)
-                      }
-                    >
-                      <option value="">اختر نوع العيب</option>
-                      {defects.map((defect) => (
-                        <option key={defect} value={defect}>
-                          {defect}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={item.critical}
-                      onChange={(e) =>
-                        handleItemChange(item.id, "critical", e.target.checked)
-                      }
-                    />
-                    عيب حرج
-                  </label>
-                </div>
-
-                <label>
-                  ملاحظات الفحص
-                  <textarea
-                    rows={3}
-                    value={item.notes}
-                    onChange={(e) =>
-                      handleItemChange(item.id, "notes", e.target.value)
-                    }
-                    placeholder="وصف الملاحظة أو تفاصيل العيب..."
-                  />
-                </label>
-
-                <label>
-                  تفاصيل الحجز
-                  <textarea
-                    rows={2}
-                    value={item.holdDetails}
-                    onChange={(e) =>
-                      handleItemChange(item.id, "holdDetails", e.target.value)
-                    }
-                    placeholder="الكمية المحجوزة والإجراء المتخذ..."
-                  />
-                </label>
-
-                <label className="photo-upload cursor-pointer">
-                  <Camera size={22} />
-                  <span>
-                    {item.photoNames.length > 0
-                      ? `تم اختيار ${item.photoNames.length} صورة: ${item.photoNames.join("، ")}`
-                      : "إرفاق صور العيوب"}
-                  </span>
-                  <small>يمكن اختيار صور من الجهاز لحفظ أسمائها ضمن التقرير</small>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files || []);
-                      handleItemChange(
-                        item.id,
-                        "photoNames",
-                        files.map((f) => f.name)
-                      );
-                    }}
-                  />
-                </label>
-              </div>
-            ))}
-          </div>
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="filter-button"
-              onClick={() => persistReport("draft")}
-            >
-              <Save size={17} />
-              حفظ كمسودة
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => persistReport("submitted")}
-            >
-              <Send size={17} />
-              تقديم التقرير
-            </button>
-          </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="filter-button"
+            onClick={() => persistReport("draft")}
+          >
+            <Save size={17} />
+            حفظ كمسودة
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => persistReport("submitted")}
+          >
+            <Send size={17} />
+            تقديم التقرير
+          </button>
         </div>
       </section>
     </div>
