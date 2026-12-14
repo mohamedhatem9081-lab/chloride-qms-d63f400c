@@ -21,7 +21,7 @@ import {
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
 
-const SESSION_KEY = "chloride_qms_session_v7";
+const SESSION_KEY = "chloride_qms_session_v8";
 const MODELS_KEY = "chloride_qms_models_v2";
 const DEFECTS_KEY = "chloride_qms_defects_v2";
 const REPORTS_KEY = "chloride_qms_reports_v2";
@@ -85,7 +85,6 @@ type QualityTeamMember = {
   title: string;
   role: RoleType;
   sap?: string;
-  department?: string;
 };
 
 type ActiveSession = {
@@ -139,29 +138,29 @@ const QUALITY_SUPERVISORS: QualityTeamMember[] = [
 ];
 
 const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
-  { sap: "179", username: "ragab.fadel", email: "ragab.fadel.179@chloride-qms.local", name: "رجب علي فاضل", title: "مفتش الجودة", department: "التصنيع", role: "inspector" },
-  { sap: "1463", username: "ahmed.salem", email: "ahmed.salem.1463@chloride-qms.local", name: "أحمد سالم", title: "مفتش الجودة", department: "التصنيع", role: "inspector" },
-  { sap: "125", username: "samy.nada", email: "samy.nada.125@chloride-qms.local", name: "سامي ندا", title: "مفتش الجودة", department: "التصنيع", role: "inspector" },
-  { sap: "32", username: "yasser.sayed", email: "yasser.sayed.32@chloride-qms.local", name: "ياسر سيد", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "1318", username: "mohamed.shantoury", email: "mohamed.shantoury.1318@chloride-qms.local", name: "محمد سعيد الشنتوري", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "1289", username: "abdelaziz.mamdouh", email: "abdelaziz.mamdouh.1289@chloride-qms.local", name: "عبد العزيز ممدوح", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "1277", username: "ahmed.belal", email: "ahmed.belal.1277@chloride-qms.local", name: "أحمد بلال عبد الجليل", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "103", username: "mohamed.taha", email: "mohamed.taha.103@chloride-qms.local", name: "محمد طه", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "210", username: "mostafa.ismail", email: "mostafa.ismail.210@chloride-qms.local", name: "مصطفى إسماعيل", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "237", username: "ayman.farouk", email: "ayman.farouk.237@chloride-qms.local", name: "أيمن فاروق", title: "مفتش الجودة", department: "تجميع", role: "inspector" },
-  { sap: "105", username: "wagih.moussa", email: "wagih.moussa.105@chloride-qms.local", name: "وجيه موسى", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "1311", username: "mahmoud.alatfy", email: "mahmoud.alatfy.1311@chloride-qms.local", name: "محمود محمد العطفي", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "117", username: "tarek.ahmed", email: "tarek.ahmed.117@chloride-qms.local", name: "طارق أحمد", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "1319", username: "youssef.sayed", email: "youssef.sayed.1319@chloride-qms.local", name: "يوسف سيد", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "81", username: "saeed.abdelnaby", email: "saeed.abdelnaby.81@chloride-qms.local", name: "سعيد عبد النبي", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "300", username: "hany.badry", email: "hany.badry.300@chloride-qms.local", name: "هاني بدري", title: "مفتش الجودة", department: "الشحن", role: "inspector" },
-  { sap: "1290", username: "mahmoud.zahran", email: "mahmoud.zahran.1290@chloride-qms.local", name: "محمود أحمد زهران", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector" },
-  { sap: "148", username: "mohamed.elshafei", email: "mohamed.elshafei.148@chloride-qms.local", name: "محمد الشافعي", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector" },
-  { sap: "272", username: "mohamed.ali", email: "mohamed.ali.272@chloride-qms.local", name: "محمد علي", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector" },
-  { sap: "62", username: "maged.shaheen", email: "maged.shaheen.62@chloride-qms.local", name: "ماجد شاهين", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector" },
-  { sap: "1226", username: "mohamed.fawzy", email: "mohamed.fawzy.1226@chloride-qms.local", name: "محمد فوزي", title: "مفتش الجودة", department: "خامات", role: "inspector" },
-  { sap: "98", username: "ayman.abdelhafeez", email: "ayman.abdelhafeez.98@chloride-qms.local", name: "أيمن عبد الحفيظ", title: "مفتش الجودة", department: "مخزون الجاهز", role: "inspector" },
-  { sap: "158", username: "mohamed.ismail", email: "mohamed.ismail.158@chloride-qms.local", name: "محمد إسماعيل", title: "مفتش الجودة", department: "مخزون الجاهز", role: "inspector" },
+  { sap: "179", username: "ragab.fadel", email: "ragab.fadel.179@chloride-qms.local", name: "رجب علي فضل", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1463", username: "ahmed.salem", email: "ahmed.salem.1463@chloride-qms.local", name: "أحمد سالم", title: "مفتش الجودة", role: "inspector" },
+  { sap: "125", username: "samy.nada", email: "samy.nada.125@chloride-qms.local", name: "سامي ندا", title: "مفتش الجودة", role: "inspector" },
+  { sap: "32", username: "yasser.sayed", email: "yasser.sayed.32@chloride-qms.local", name: "ياسر سيد", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1318", username: "mohamed.shantoury", email: "mohamed.shantoury.1318@chloride-qms.local", name: "محمد سعيد الشناوي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1289", username: "abdelaziz.mamdouh", email: "abdelaziz.mamdouh.1289@chloride-qms.local", name: "عبد العزيز ممدوح", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1277", username: "ahmed.belal", email: "ahmed.belal.1277@chloride-qms.local", name: "أحمد بلال عبد الجليل", title: "مفتش الجودة", role: "inspector" },
+  { sap: "103", username: "mohamed.taha", email: "mohamed.taha.103@chloride-qms.local", name: "محمد طه", title: "مفتش الجودة", role: "inspector" },
+  { sap: "210", username: "mostafa.ismail", email: "mostafa.ismail.210@chloride-qms.local", name: "مصطفى إسماعيل", title: "مفتش الجودة", role: "inspector" },
+  { sap: "237", username: "ayman.farouk", email: "ayman.farouk.237@chloride-qms.local", name: "أيمن فاروق", title: "مفتش الجودة", role: "inspector" },
+  { sap: "105", username: "wagih.moussa", email: "wagih.moussa.105@chloride-qms.local", name: "وجيه موسى", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1311", username: "mahmoud.alatfy", email: "mahmoud.alatfy.1311@chloride-qms.local", name: "محمود محمد العطفي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "117", username: "tarek.ahmed", email: "tarek.ahmed.117@chloride-qms.local", name: "طارق أحمد", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1319", username: "youssef.sayed", email: "youssef.sayed.1319@chloride-qms.local", name: "يوسف سيد", title: "مفتش الجودة", role: "inspector" },
+  { sap: "81", username: "saeed.abdelnaby", email: "saeed.abdelnaby.81@chloride-qms.local", name: "سعيد عبد النبي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "300", username: "hany.badry", email: "hany.badry.300@chloride-qms.local", name: "هاني بدري", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1290", username: "mahmoud.zahran", email: "mahmoud.zahran.1290@chloride-qms.local", name: "محمود أحمد زهران", title: "مفتش الجودة", role: "inspector" },
+  { sap: "148", username: "mohamed.elshafei", email: "mohamed.elshafei.148@chloride-qms.local", name: "محمد الشافعي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "272", username: "mohamed.ali", email: "mohamed.ali.272@chloride-qms.local", name: "محمد علي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "62", username: "maged.shaheen", email: "maged.shaheen.62@chloride-qms.local", name: "ماجد شاهين", title: "مفتش الجودة", role: "inspector" },
+  { sap: "1226", username: "mohamed.fawzy", email: "mohamed.fawzy.1226@chloride-qms.local", name: "محمد فوزي", title: "مفتش الجودة", role: "inspector" },
+  { sap: "98", username: "ayman.abdelhafeez", email: "ayman.abdelhafeez.98@chloride-qms.local", name: "أيمن عبد الحفيظ", title: "مفتش الجودة", role: "inspector" },
+  { sap: "158", username: "mohamed.ismail", email: "mohamed.ismail.158@chloride-qms.local", name: "محمد إسماعيل", title: "مفتش الجودة", role: "inspector" },
 ];
 
 const ALL_QUALITY_MEMBERS: QualityTeamMember[] = [
@@ -707,7 +706,7 @@ function WeeklyAttendanceTable({
             >
               {INSPECTOR_DIRECTORY.map((insp) => (
                 <option key={insp.username} value={insp.username}>
-                  {insp.name} ({insp.department})
+                  {insp.name}
                 </option>
               ))}
             </select>
@@ -857,9 +856,6 @@ function WeeklyAttendanceTable({
                     }}
                   >
                     <div>{insp.name}</div>
-                    <small style={{ color: "#64748b", fontWeight: 500 }}>
-                      {insp.department}
-                    </small>
                   </td>
                   {WEEK_DAYS.map((day) =>
                     SHIFTS.map((shift) => {
@@ -1054,8 +1050,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
                   boxSizing: "border-box",
                 }}
               >
-                <strong>{insp.name}</strong>{" "}
-                <span style={{ color: "#64748b" }}>({insp.department})</span>
+                <strong>{insp.name}</strong>
                 <div dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
                   {insp.username}
                 </div>
@@ -2541,4 +2536,4 @@ function QualityManagementApp() {
       </section>
     </div>
   );
-      }
+}
