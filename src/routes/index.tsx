@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ClipboardList, LogOut, Lock, ShieldCheck } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Lock } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
 
@@ -91,8 +91,8 @@ const TEAM_MEMBERS: TeamMember[] = [
   },
   {
     sap: "1318",
-    username: "mohamed.shantoury",
-    email: "mohamed.shantoury.1318@chloride-qms.local",
+    username: "mohamed.shenawy",
+    email: "mohamed.shenawy.1318@chloride-qms.local",
     name: "محمد سعيد الشناوي",
     title: "مفتش الجودة",
     role: "inspector",
@@ -244,7 +244,7 @@ const TEAM_MEMBERS: TeamMember[] = [
 ];
 
 export const Route = createFileRoute("/")({
-  head: () => pageMeta("CHLORIDE QMS — الواجهة الرئيسية"),
+  head: () => pageMeta("CHLORIDE QMS — تسجيل الدخول"),
   component: IndexPage,
 });
 
@@ -265,241 +265,11 @@ const inputStyle: CSSProperties = {
   boxSizing: "border-box",
 };
 
-function getWelcome(session: ActiveSession): string {
-  const hour = new Date(session.loggedInAt || Date.now()).getHours();
-  if (session.role === "manager") {
-    return hour < 12
-      ? `يا صباح الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`
-      : `يا مساء الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`;
-  }
-  return `أهلاً بك يا ${session.name} (${session.title})`;
-}
-
 function IndexPage() {
-  const [session, setSession] = useState<ActiveSession | null>(null);
+  const navigate = useNavigate();
+  const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) setSession(JSON.parse(raw) as ActiveSession);
-    } catch {
-      // تجاهل أخطاء التخزين
-    }
-  }, []);
-
-  function handleLogin(e: FormEvent) {
-    e.preventDefault();
-    const userKey = identifier.trim().toLowerCase();
-    const member = TEAM_MEMBERS.find(
-      (m) =>
-        m.email.toLowerCase() === userKey || m.username.toLowerCase() === userKey
-    );
-    if (!member || password.trim() !== SHARED_PASSWORD) {
-      setError("بيانات الدخول غير صحيحة أو الحساب غير مسجل.");
-      return;
-    }
-    const nextSession: ActiveSession = {
-      ...member,
-      loggedInAt: new Date().toISOString(),
-    };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
-    setSession(nextSession);
-    setError("");
-  }
-
-  function handleLogout() {
-    localStorage.removeItem(SESSION_KEY);
-    setSession(null);
-    setIdentifier("");
-    setPassword("");
-  }
-
-  if (!session) {
-    return (
-      <div
-        dir="rtl"
-        style={{
-          minHeight: "100vh",
-          background: "#071327",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 16,
-        }}
-      >
-        <form
-          onSubmit={handleLogin}
-          style={{ ...boxStyle, maxWidth: 400, width: "100%" }}
-        >
-          <div style={{ textAlign: "center", marginBottom: 18 }}>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>
-              CHLORIDE QMS
-            </h1>
-            <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
-              تسجيل الدخول للنظام
-            </p>
-          </div>
-
-          {error ? (
-            <div
-              style={{
-                marginBottom: 12,
-                padding: 10,
-                borderRadius: 10,
-                background: "#fef2f2",
-                color: "#991b1b",
-                fontSize: 13,
-                fontWeight: 700,
-              }}
-            >
-              {error}
-            </div>
-          ) : null}
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <input
-              type="text"
-              dir="ltr"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="البريد الإلكتروني أو اسم المستخدم"
-              style={inputStyle}
-            />
-            <input
-              type="password"
-              dir="ltr"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="كلمة المرور"
-              style={inputStyle}
-            />
-            <button
-              type="submit"
-              style={{
-                padding: "11px 14px",
-                borderRadius: 10,
-                border: "none",
-                background: "#071327",
-                color: "#ffffff",
-                fontSize: 14,
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-            >
-              دخول
-            </button>
-          </div>
-
-          <div
-            style={{
-              marginTop: 14,
-              fontSize: 12,
-              color: "#64748b",
-              textAlign: "center",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-            }}
-          >
-            <Lock size={14} />
-            <span>الدخول بالحسابات المعتمدة فقط</span>
-          </div>
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      dir="rtl"
-      style={{ maxWidth: 820, margin: "24px auto", padding: "0 14px" }}
-    >
-      <div
-        style={{
-          ...boxStyle,
-          background: "#0f172a",
-          color: "#ffffff",
-          borderColor: "#0f172a",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 17, fontWeight: 800 }}>
-            {getWelcome(session)}
-          </div>
-          <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 4 }}>
-            <ShieldCheck
-              size={14}
-              style={{ verticalAlign: "middle", marginLeft: 4 }}
-            />
-            <span>
-              {session.role === "manager"
-                ? "صلاحية المدير: متابعة وعرض التقارير والداشبورد"
-                : session.role === "supervisor"
-                ? "صلاحية المشرف: إدارة كاملة للتقارير والطرازات والجدول"
-                : "صلاحية المفتش: تسجيل وتعديل تقاريرك"}
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 12px",
-            borderRadius: 10,
-            border: "1px solid #475569",
-            background: "#1e293b",
-            color: "#ffffff",
-            fontSize: 13,
-            fontWeight: 700,
-            cursor: "pointer",
-          }}
-        >
-          <LogOut size={15} />
-          <span>خروج</span>
-        </button>
-      </div>
-
-      <div style={boxStyle}>
-        <h2 style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 800 }}>
-          الوصول السريع
-        </h2>
-        <p style={{ margin: "0 0 14px", fontSize: 13, color: "#475569" }}>
-          الجلسة محفوظة ومفعّلة؛ الانتقال لصفحة التقارير يتم مباشرة بدون شاشة
-          دخول إضافية.
-        </p>
-        <Link
-          to="/reports/new"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "11px 16px",
-            borderRadius: 10,
-            background: "#0f172a",
-            color: "#ffffff",
-            fontSize: 14,
-            fontWeight: 800,
-            textDecoration: "none",
-          }}
-        >
-          <ClipboardList size={16} />
-          <span>الذهاب إلى صفحة التقارير</span>
-        </Link>
-      </div>
-    </div>
-  );
-}
+  useEffect(() =>
