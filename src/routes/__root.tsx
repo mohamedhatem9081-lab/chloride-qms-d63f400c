@@ -8,11 +8,24 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { AppShell } from "../components/qms/shell";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+
+const SESSION_KEY = "chloride_qms_session_v1";
+
+// غيّر أو أضف حسابات الموظفين هنا (كود الموظف: كلمة المرور والاسم)
+const DEMO_USERS: Record<string, { password: string; name: string; role: string }> = {
+  admin: { password: "1234", name: "مشرف الجودة", role: "مدير النظام" },
+};
+
+type SessionUser = {
+  username: string;
+  name: string;
+  role: string;
+};
 
 function NotFoundComponent() {
   return (
@@ -20,14 +33,14 @@ function NotFoundComponent() {
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">
-          Page you&apos;re looking for doesn&apos;t exist or has been moved.
+          الصفحة غير موجودة أو تم نقلها
         </h2>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
           >
-            Go home
+            العودة للرئيسية
           </Link>
         </div>
       </div>
@@ -46,10 +59,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn&apos;t load
+          حدث خطأ أثناء تحميل الصفحة
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or heading back.
+          جرّب إعادة المحاولة أو العودة للصفحة الرئيسية.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           <button
@@ -59,15 +72,141 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
           >
-            Try again
+            إعادة المحاولة
           </button>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium"
           >
-            Go home
+            الرئيسية
           </a>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SplashScreen() {
+  return (
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0f172a] text-white"
+    >
+      <div className="flex h-24 w-24 flex-col items-center justify-center rounded-3xl border-2 border-[#38bdf8] bg-[#0f172a] shadow-lg">
+        <span className="text-2xl font-extrabold tracking-wider text-white">QMS</span>
+        <span className="text-[10px] font-bold tracking-widest text-[#38bdf8]">
+          CHLORIDE
+        </span>
+      </div>
+      <h1 className="mt-6 text-2xl font-bold tracking-wide">CHLORIDE QMS</h1>
+      <p className="mt-2 text-sm text-slate-300">نظام إدارة الجودة لكلوريد مصر</p>
+      <div className="mt-8 h-1.5 w-40 overflow-hidden rounded-full bg-slate-800">
+        <div className="h-full w-2/3 animate-pulse rounded-full bg-[#38bdf8]" />
+      </div>
+    </div>
+  );
+}
+
+function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const key = username.trim().toLowerCase();
+    const record = DEMO_USERS[key];
+
+    if (!record || record.password !== password) {
+      setError("كود الموظف أو كلمة المرور غير صحيحة");
+      return;
+    }
+
+    setError("");
+    onLogin({ username: key, name: record.name, role: record.role });
+  }
+
+  return (
+    <div
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-[#0f172a] px-4 py-10 text-slate-900"
+    >
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-16 w-16 flex-col items-center justify-center rounded-2xl border-2 border-[#38bdf8] bg-[#0f172a]">
+            <span className="text-lg font-extrabold text-white">QMS</span>
+            <span className="text-[8px] font-bold tracking-wider text-[#38bdf8]">
+              CHLORIDE
+            </span>
+          </div>
+          <h1 className="mt-4 text-xl font-bold text-slate-900">CHLORIDE QMS</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            تسجيل الدخول إلى نظام إدارة الجودة
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div>
+            <label
+              htmlFor="qms-username"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              كود الموظف أو اسم المستخدم
+            </label>
+            <input
+              id="qms-username"
+              type="text"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="مثال: admin"
+              required
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="qms-password"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              كلمة المرور
+            </label>
+            <div className="relative">
+              <input
+                id="qms-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 pl-14 text-sm outline-none focus:border-[#0f172a]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute inset-y-0 left-2.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                {showPassword ? "إخفاء" : "إظهار"}
+              </button>
+            </div>
+          </div>
+
+          {error ? (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+              {error}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-[#0f172a] py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+          >
+            دخول
+          </button>
+        </form>
       </div>
     </div>
   );
@@ -134,12 +273,65 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const [showSplash, setShowSplash] = useState(true);
+  const [user, setUser] = useState<SessionUser | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_KEY);
+      if (saved) {
+        setUser(JSON.parse(saved) as SessionUser);
+      }
+    } catch {
+      // تجاهل أي خطأ في قراءة الجلسة المحفوظة
+    }
+
+    const timer = window.setTimeout(() => {
+      setShowSplash(false);
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  function handleLogin(sessionUser: SessionUser) {
+    setUser(sessionUser);
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
+    } catch {
+      // تجاهل أي خطأ في التخزين المحلي
+    }
+  }
+
+  function handleLogout() {
+    setUser(null);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // تجاهل أي خطأ في مسح الجلسة
+    }
+  }
+
+  if (showSplash) {
+    return <SplashScreen />;
+  }
+
+  if (!user) {
+    return <LoginScreen onLogin={handleLogin} />;
+  }
 
   return (
     <QueryClientProvider client={queryClient}>
       <AppShell>
         <Outlet />
       </AppShell>
+      <button
+        type="button"
+        onClick={handleLogout}
+        title="تسجيل الخروج"
+        className="fixed bottom-4 left-4 z-40 rounded-full border border-slate-300 bg-white/95 px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-md backdrop-blur hover:bg-slate-100"
+      >
+        خروج ({user.name})
+      </button>
     </QueryClientProvider>
   );
 }
