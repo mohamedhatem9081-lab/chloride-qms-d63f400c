@@ -221,3 +221,258 @@ const TEAM_MEMBERS: TeamMember[] = [
     role: "inspector",
   },
   {
+    sap: "1226",
+    username: "mohamed.fawzy",
+    email: "mohamed.fawzy.1226@chloride-qms.local",
+    name: "محمد فوزي",
+    title: "مفتش الجودة",
+    role: "inspector",
+  },
+  {
+    sap: "98",
+    username: "ayman.abdelhafeez",
+    email: "ayman.abdelhafeez.98@chloride-qms.local",
+    name: "أيمن عبد الحفيظ",
+    title: "مفتش الجودة",
+    role: "inspector",
+  },
+  {
+    sap: "158",
+    username: "mohamed.ismail",
+    email: "mohamed.ismail.158@chloride-qms.local",
+    name: "محمد إسماعيل",
+    title: "مفتش الجودة",
+    role: "inspector",
+  },
+];
+
+export const Route = createFileRoute("/")({
+  head: () => pageMeta("CHLORIDE QMS — تسجيل الدخول"),
+  component: IndexPage,
+});
+
+const boxStyle: CSSProperties = {
+  background: "#ffffff",
+  border: "1px solid #e2e8f0",
+  borderRadius: 16,
+  padding: 22,
+  boxSizing: "border-box",
+  boxShadow: "0 14px 30px rgba(0, 0, 0, 0.28)",
+};
+
+const inputStyle: CSSProperties = {
+  width: "100%",
+  padding: "10px 12px",
+  borderRadius: 10,
+  border: "1px solid #cbd5e1",
+  fontSize: 14,
+  boxSizing: "border-box",
+};
+
+function goToReports() {
+  if (typeof window !== "undefined") {
+    window.location.replace("/reports/new");
+  }
+}
+
+function IndexPage() {
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [chlorideOk, setChlorideOk] = useState(true);
+  const [qaOk, setQaOk] = useState(true);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ActiveSession | null;
+        if (parsed && (parsed.username || parsed.email)) {
+          goToReports();
+          return;
+        }
+      }
+    } catch {
+      // تجاهل أخطاء التخزين
+    }
+    setCheckingSession(false);
+  }, []);
+
+  function handleLogin(e: FormEvent) {
+    e.preventDefault();
+    const userKey = identifier.trim().toLowerCase();
+    const member = TEAM_MEMBERS.find(
+      (m) =>
+        m.email.toLowerCase() === userKey || m.username.toLowerCase() === userKey
+    );
+    if (!member || password.trim() !== SHARED_PASSWORD) {
+      setError("بيانات الدخول غير صحيحة أو الحساب غير مسجل.");
+      return;
+    }
+    const nextSession: ActiveSession = {
+      ...member,
+      loggedInAt: new Date().toISOString(),
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+    setError("");
+    goToReports();
+  }
+
+  if (checkingSession) {
+    return null;
+  }
+
+  return (
+    <div
+      dir="rtl"
+      style={{
+        minHeight: "100vh",
+        background: "linear-gradient(160deg, #071327 0%, #1b225c 100%)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <form
+        onSubmit={handleLogin}
+        style={{ ...boxStyle, maxWidth: 420, width: "100%" }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: "10px 14px",
+            borderRadius: 12,
+            background: "#ffffff",
+            border: "1px solid #e2e8f0",
+            marginBottom: 16,
+          }}
+        >
+          {chlorideOk ? (
+            <img
+              src={CHLORIDE_LOGO_SRC}
+              alt="CHLORIDE"
+              onError={() => setChlorideOk(false)}
+              style={{
+                height: 34,
+                width: "auto",
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : (
+            <span style={{ fontWeight: 900, fontSize: 15, color: "#1b225c" }}>
+              CHLORIDE
+            </span>
+          )}
+
+          <span style={{ width: 1, height: 26, background: "#cbd5e1" }} />
+
+          {qaOk ? (
+            <img
+              src={QA_LOGO_SRC}
+              alt="QA"
+              onError={() => setQaOk(false)}
+              style={{
+                height: 34,
+                width: "auto",
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : (
+            <span style={{ fontWeight: 900, fontSize: 15, color: "#16a34a" }}>
+              QA
+            </span>
+          )}
+        </div>
+
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 20,
+              fontWeight: 900,
+              color: "#1b225c",
+            }}
+          >
+            CHLORIDE QMS
+          </h1>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+            تسجيل الدخول لنظام إدارة الجودة
+          </p>
+        </div>
+
+        {error ? (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: 10,
+              borderRadius: 10,
+              background: "#fef2f2",
+              color: "#991b1b",
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {error}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <input
+            type="text"
+            dir="ltr"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="البريد الإلكتروني أو اسم المستخدم"
+            style={inputStyle}
+          />
+          <input
+            type="password"
+            dir="ltr"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="كلمة المرور"
+            style={inputStyle}
+          />
+          <button
+            type="submit"
+            style={{
+              padding: "11px 14px",
+              borderRadius: 10,
+              border: "none",
+              background: "#1b225c",
+              color: "#ffffff",
+              fontSize: 14,
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            دخول
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            fontSize: 12,
+            color: "#64748b",
+            textAlign: "center",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Lock size={14} />
+          <span>الدخول بالحسابات المعتمدة فقط</span>
+        </div>
+      </form>
+    </div>
+  );
+}
