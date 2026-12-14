@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Lock,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -410,7 +411,7 @@ function BrandHeaderBar({
                 ? "صلاحية المدير: عرض ومتابعة تقارير الصالات والداشبورد"
                 : isSupervisor
                 ? "صلاحية المشرف: متابعة الصالات، إدارة التمام، وإضافة/تعديل التقارير"
-                : "صلاحية المفتش: تسجيل وتعديل تقارير الفحص والتوالف الخاصة بك"}
+                : "صلاحية المفتش: متابعة تمامك الشهري وتسجيل تقارير الفحص والتوالف الخاصة بك"}
             </div>
           </div>
         </div>
@@ -456,10 +457,12 @@ function resolveSessionUser(): ActiveUser {
 
       const emailLower = String(candidate.email || "").trim().toLowerCase();
       const usernameLower = String(candidate.username || "").trim().toLowerCase();
+      const nameTrimmed = String(candidate.name || "").trim();
       const matched = ALL_PROFILES.find(
         (p) =>
           (emailLower && p.email.toLowerCase() === emailLower) ||
-          (usernameLower && p.username.toLowerCase() === usernameLower)
+          (usernameLower && p.username.toLowerCase() === usernameLower) ||
+          (nameTrimmed && p.name.trim() === nameTrimmed)
       );
 
       if (matched) {
@@ -541,6 +544,69 @@ function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
   return `${username}__${day}__${shift}`;
 }
 
+function datedCellKey(
+  username: string,
+  dateIso: string,
+  shift: ShiftName
+): string {
+  return `${username}__DATE__${dateIso}__${shift}`;
+}
+
+function getArabicWeekDay(dateObj: Date): WeekDayName {
+  const dayIdx = dateObj.getDay();
+  const map: Record<number, WeekDayName> = {
+    6: "السبت",
+    0: "الأحد",
+    1: "الإثنين",
+    2: "الثلاثاء",
+    3: "الأربعاء",
+    4: "الخميس",
+    5: "الجمعة",
+  };
+  return map[dayIdx] ?? "السبت";
+}
+
+function getMonthDays(monthStr: string): Array<{
+  dateIso: string;
+  dayNumber: number;
+  weekDay: WeekDayName;
+}> {
+  const parts = monthStr.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  if (!year || !month || month < 1 || month > 12) return [];
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const result: Array<{
+    dateIso: string;
+    dayNumber: number;
+    weekDay: WeekDayName;
+  }> = [];
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dt = new Date(year, month - 1, d);
+    const mm = String(month).padStart(2, "0");
+    const dd = String(d).padStart(2, "0");
+    result.push({
+      dateIso: `${year}-${mm}-${dd}`,
+      dayNumber: d,
+      weekDay: getArabicWeekDay(dt),
+    });
+  }
+  return result;
+}
+
+function readInspectorShiftStatus(
+  grid: WeeklyAttendanceGrid,
+  username: string,
+  dateIso: string,
+  weekDay: WeekDayName,
+  shift: ShiftName
+): CellStatus {
+  const byDate = grid[datedCellKey(username, dateIso, shift)];
+  if (byDate) return byDate;
+  const byWeekDay = grid[cellKey(username, weekDay, shift)];
+  return byWeekDay || "";
+}
+
 function computeInspectorSummary(
   insp: TeamProfile,
   grid: WeeklyAttendanceGrid
@@ -607,6 +673,289 @@ function exportAttendanceSheet(grid: WeeklyAttendanceGrid) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+function getAttendanceBadgeStyle(status: CellStatus): CSSProperties {
+  if (status === "حاضر") {
+    return {
+      background: "#dcfce7",
+      color: "#166534",
+      border: "1px solid #86efac",
+      fontWeight: 800,
+    };
+  }
+  if (status === "غياب") {
+    return {
+      background: "#fee2e2",
+      color: "#991b1b",
+      border: "1px solid #fca5a5",
+      fontWeight: 800,
+    };
+  }
+  if (status === "إجازة") {
+    return {
+      background: "#dbeafe",
+      color: "#1e40af",
+      border: "1px solid #93c5fd",
+      fontWeight: 800,
+    };
+  }
+  return {
+    background: "#f8fafc",
+    color: "#64748b",
+    border: "1px solid #e2e8f0",
+    fontWeight: 600,
+  };
+}
+
+function InspectorMonthlyAttendanceCard({
+  user,
+  grid,
+}: {
+  user: ActiveUser;
+  grid: WeeklyAttendanceGrid;
+}) {
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    new Date().toISOString().slice(0, 7)
+  );
+
+  const matchedProfile =
+    INSPECTOR_DIRECTORY.find(
+      (p) =>
+        p.username.toLowerCase() === user.username.trim().toLowerCase() ||
+        p.name.trim() === user.name.trim()
+    ) || null;
+
+  const targetUsername = matchedProfile?.username || user.username;
+  const days = getMonthDays(selectedMonth);
+
+  let presentShifts = 0;
+  let absentShifts = 0;
+  let leaveShifts = 0;
+  let doubleDays = 0;
+
+  const dayRows = days.map((d) => {
+    const shiftStatuses = SHIFTS.map((shift) => ({
+      shift,
+      shortLabel: SHORT_SHIFT_LABELS[shift],
+      status: readInspectorShiftStatus(
+        grid,
+        targetUsername,
+        d.dateIso,
+        d.weekDay,
+        shift
+      ),
+    }));
+
+    let presentToday = 0;
+    shiftStatuses.forEach((s) => {
+      if (s.status === "حاضر") {
+        presentShifts += 1;
+        presentToday += 1;
+      } else if (s.status === "غياب") {
+        absentShifts += 1;
+      } else if (s.status === "إجازة") {
+        leaveShifts += 1;
+      }
+    });
+
+    const isDouble = presentToday >= 2;
+    if (isDouble) doubleDays += 1;
+
+    return {
+      ...d,
+      shiftStatuses,
+      isDouble,
+    };
+  });
+
+  return (
+    <section style={cardStyle}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: 14,
+          paddingBottom: 12,
+          borderBottom: "1px solid #f1f5f9",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <CalendarCheck size={20} color="#0284c7" />
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+              جدول حضوري الشهري — {user.name}
+            </h2>
+            <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+              يسجله المشرف — عرض تمامك الشهري فقط بدون صلاحية تعديل أو الاطلاع على غيرك
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "5px 10px",
+              borderRadius: 999,
+              fontSize: 11,
+              fontWeight: 800,
+              background: "#f1f5f9",
+              color: "#334155",
+              border: "1px solid #cbd5e1",
+            }}
+          >
+            <Lock size={12} />
+            <span>عرض فقط</span>
+          </span>
+
+          <input
+            type="month"
+            aria-label="اختر الشهر"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            style={{
+              ...inputControlStyle,
+              width: "auto",
+              padding: "7px 10px",
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          />
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #16a34a" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            إجمالي الحضور (ورديات)
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#15803d", marginTop: 4 }}>
+            {presentShifts}
+          </div>
+        </div>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #dc2626" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            إجمالي الغياب (ورديات)
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#dc2626", marginTop: 4 }}>
+            {absentShifts}
+          </div>
+        </div>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #2563eb" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            إجمالي الإجازات (ورديات)
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#1e40af", marginTop: 4 }}>
+            {leaveShifts}
+          </div>
+        </div>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #0284c7" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            أيام مطبّق خلال الشهر
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#0284c7", marginTop: 4 }}>
+            {doubleDays}
+          </div>
+        </div>
+      </div>
+
+      {dayRows.length === 0 ? (
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 12,
+            background: "#f8fafc",
+            border: "1px dashed #cbd5e1",
+            textAlign: "center",
+            fontSize: 13,
+            color: "#64748b",
+          }}
+        >
+          اختر شهراً صحيحاً لعرض جدول حضورك.
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+            gap: 10,
+          }}
+        >
+          {dayRows.map((row) => (
+            <div
+              key={row.dateIso}
+              style={{
+                border: row.isDouble
+                  ? "1px solid #86efac"
+                  : "1px solid #e2e8f0",
+                borderRadius: 12,
+                padding: 10,
+                background: row.isDouble ? "#f0fdf4" : "#f8fafc",
+                fontSize: 12,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8,
+                }}
+              >
+                <div>
+                  <strong>يوم {row.dayNumber}</strong>
+                  <span style={{ color: "#64748b", marginRight: 6 }}>
+                    ({row.weekDay})
+                  </span>
+                </div>
+                {row.isDouble ? (
+                  <span
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 999,
+                      fontSize: 10,
+                      fontWeight: 800,
+                      background: "#dcfce7",
+                      color: "#166534",
+                    }}
+                  >
+                    مطبّق
+                  </span>
+                ) : null}
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {row.shiftStatuses.map((s) => (
+                  <div
+                    key={s.shift}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "4px 8px",
+                      borderRadius: 8,
+                      ...getAttendanceBadgeStyle(s.status),
+                    }}
+                  >
+                    <span>
+                      {s.shortLabel} — {s.shift}
+                    </span>
+                    <span>{s.status || "لم يُسجّل"}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -1016,6 +1365,9 @@ function WeeklyAttendanceTable({
   }
 
   const canEdit = role === "supervisor";
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [doubleShiftInspector, setDoubleShiftInspector] = useState(
     INSPECTOR_DIRECTORY[0]?.username || ""
   );
@@ -1036,6 +1388,7 @@ function WeeklyAttendanceTable({
     const next: WeeklyAttendanceGrid = {
       ...grid,
       [cellKey(username, day, shift)]: value,
+      [datedCellKey(username, selectedDate, shift)]: value,
     };
     onChangeGrid(next);
     saveJson(WEEKLY_ATTENDANCE_KEY, next);
@@ -1051,6 +1404,8 @@ function WeeklyAttendanceTable({
       ...grid,
       [cellKey(doubleShiftInspector, doubleShiftDay, s1)]: "حاضر",
       [cellKey(doubleShiftInspector, doubleShiftDay, s2)]: "حاضر",
+      [datedCellKey(doubleShiftInspector, selectedDate, s1)]: "حاضر",
+      [datedCellKey(doubleShiftInspector, selectedDate, s2)]: "حاضر",
     };
     onChangeGrid(next);
     saveJson(WEEKLY_ATTENDANCE_KEY, next);
@@ -1139,6 +1494,16 @@ function WeeklyAttendanceTable({
                 border: "1px solid #e2e8f0",
               }}
             >
+              <label style={{ ...fieldBoxStyle, flex: "0 1 160px" }}>
+                <span>تاريخ التسجيل الشهري</span>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  style={inputControlStyle}
+                />
+              </label>
+
               <label style={{ ...fieldBoxStyle, flex: "1 1 200px" }}>
                 <span>تسجيل سريع لمفتش مطبّق (حاضر ورديتين جنب بعض)</span>
                 <select
@@ -2529,6 +2894,10 @@ function ReportsNewPage() {
         isSupervisor={isSupervisor}
         onLogout={handleLogoutToLogin}
       />
+
+      {isInspector ? (
+        <InspectorMonthlyAttendanceCard user={currentUser} grid={weeklyGrid} />
+      ) : null}
 
       {isManager || isSupervisor ? (
         <section
