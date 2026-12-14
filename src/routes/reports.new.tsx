@@ -6,7 +6,6 @@ import {
   Camera,
   Save,
   Send,
-  Settings2,
   TrendingUp,
   AlertTriangle,
   BarChart3,
@@ -18,11 +17,9 @@ import {
   Maximize2,
   X,
 } from "lucide-react";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
 
-const MODELS_KEY = "chloride_qms_models_v2";
-const DEFECTS_KEY = "chloride_qms_defects_v2";
 const REPORTS_KEY = "chloride_qms_reports_v2";
 const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
 
@@ -30,17 +27,6 @@ const SESSION_KEYS = [
   "chloride_qms_main_session_v1",
   "chloride_qms_session_v8",
   "chloride_qms_public_session_v1",
-];
-
-// تبدأ قائمة الطرازات فاضية تماماً ويضيفها المشرفون
-const DEFAULT_MODELS: string[] = [];
-
-const DEFAULT_DEFECTS: string[] = [
-  "عيب شحن / ضعف جهد",
-  "تسريب حمض أو شروخ في الصندوق",
-  "عيب أقطاب / لحام داخلي",
-  "عيب ليبل أو ترميز / مظهر خارجي",
-  "بطارية مرتجعة تحتاج فحص تفصيلي",
 ];
 
 const SHIFTS = ["الوردية الأولى", "الوردية الثانية", "الوردية الثالثة"] as const;
@@ -481,18 +467,14 @@ function saveJson<T>(key: string, value: T) {
   }
 }
 
-function createEmptyItem(
-  hall: HallName,
-  defaultModel = "",
-  defaultDefect = ""
-): InspectionItem {
+function createEmptyItem(hall: HallName): InspectionItem {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     hall,
-    model: defaultModel,
+    model: "",
     line: "",
     machine: "",
-    defect: defaultDefect,
+    defect: "",
     scrap: "",
     scrapCount: "",
     goodOutput: "",
@@ -1666,14 +1648,10 @@ function AnalyticsAndHallsDashboard({
 function HallFields({
   item,
   hall,
-  models,
-  defects,
   onChange,
 }: {
   item: InspectionItem;
   hall: HallName;
-  models: string[];
-  defects: string[];
   onChange: <K extends keyof InspectionItem>(
     field: K,
     value: InspectionItem[K]
@@ -1683,20 +1661,12 @@ function HallFields({
     <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
       <label style={fieldBoxStyle}>
         <span>الطراز</span>
-        <select
+        <input
           value={item.model}
           onChange={(e) => onChange("model", e.target.value)}
+          placeholder="اكتب الطراز يدوياً"
           style={inputControlStyle}
-        >
-          <option value="">
-            {models.length === 0 ? "لا توجد طرازات مضافة بعد" : "اختر الطراز"}
-          </option>
-          {models.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
+        />
       </label>
 
       {hall === "صالة التجميع" ? (
@@ -1743,18 +1713,12 @@ function HallFields({
           </label>
           <label style={fieldBoxStyle}>
             <span>العيوب</span>
-            <select
+            <input
               value={item.defect}
               onChange={(e) => onChange("defect", e.target.value)}
+              placeholder="اكتب العيب أو المشكلة يدوياً"
               style={inputControlStyle}
-            >
-              <option value="">اختر العيب</option>
-              {defects.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            />
           </label>
         </>
       ) : null}
@@ -1783,18 +1747,12 @@ function HallFields({
           </label>
           <label style={fieldBoxStyle}>
             <span>العيوب</span>
-            <select
+            <input
               value={item.defect}
               onChange={(e) => onChange("defect", e.target.value)}
+              placeholder="اكتب العيب أو المشكلة يدوياً"
               style={inputControlStyle}
-            >
-              <option value="">اختر العيب</option>
-              {defects.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            />
           </label>
         </>
       ) : null}
@@ -1812,18 +1770,12 @@ function HallFields({
           </label>
           <label style={fieldBoxStyle}>
             <span>العيوب</span>
-            <select
+            <input
               value={item.defect}
               onChange={(e) => onChange("defect", e.target.value)}
+              placeholder="اكتب العيب أو المشكلة يدوياً"
               style={inputControlStyle}
-            >
-              <option value="">اختر العيب</option>
-              {defects.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <label style={fieldBoxStyle}>
             <span>نوع / بيان التوالف</span>
@@ -1861,18 +1813,12 @@ function HallFields({
         <>
           <label style={fieldBoxStyle}>
             <span>العيوب</span>
-            <select
+            <input
               value={item.defect}
               onChange={(e) => onChange("defect", e.target.value)}
+              placeholder="اكتب العيب أو المشكلة يدوياً"
               style={inputControlStyle}
-            >
-              <option value="">اختر العيب</option>
-              {defects.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <label style={fieldBoxStyle}>
             <span>نوع / بيان التوالف</span>
@@ -1928,18 +1874,8 @@ function ReportsNewPage() {
   const [currentUser, setCurrentUser] = useState<ActiveUser>(() =>
     resolveSessionUser()
   );
-  const [models, setModels] = useState<string[]>(DEFAULT_MODELS);
-  const [defects, setDefects] = useState<string[]>(DEFAULT_DEFECTS);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [weeklyGrid, setWeeklyGrid] = useState<WeeklyAttendanceGrid>({});
-
-  const [newModelInput, setNewModelInput] = useState("");
-  const [editingModelIndex, setEditingModelIndex] = useState<number | null>(null);
-  const [editingModelValue, setEditingModelValue] = useState("");
-
-  const [newDefectInput, setNewDefectInput] = useState("");
-  const [editingDefectIndex, setEditingDefectIndex] = useState<number | null>(null);
-  const [editingDefectValue, setEditingDefectValue] = useState("");
 
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
   const [reportDate, setReportDate] = useState(todayStr);
@@ -1956,8 +1892,6 @@ function ReportsNewPage() {
 
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
-    setModels(loadJson<string[]>(MODELS_KEY, DEFAULT_MODELS));
-    setDefects(loadJson<string[]>(DEFECTS_KEY, DEFAULT_DEFECTS));
     setSavedReports(loadJson<SavedReport[]>(REPORTS_KEY, []));
     setWeeklyGrid(loadJson<WeeklyAttendanceGrid>(WEEKLY_ATTENDANCE_KEY, {}));
   }, []);
@@ -1965,84 +1899,6 @@ function ReportsNewPage() {
   const isManager = currentUser.role === "manager";
   const isSupervisor = currentUser.role === "supervisor";
   const isInspector = currentUser.role === "inspector";
-
-  function updateModels(next: string[]) {
-    if (!isSupervisor) return;
-    setModels(next);
-    saveJson(MODELS_KEY, next);
-  }
-
-  function updateDefects(next: string[]) {
-    if (!isSupervisor) return;
-    setDefects(next);
-    saveJson(DEFECTS_KEY, next);
-  }
-
-  function handleAddModel(e: FormEvent) {
-    e.preventDefault();
-    if (!isSupervisor) return;
-    const clean = newModelInput.trim();
-    if (!clean) return;
-    if (models.some((m) => m.toLowerCase() === clean.toLowerCase())) {
-      setFeedback({ type: "error", text: "هذا الطراز مضاف بالفعل." });
-      return;
-    }
-    updateModels([...models, clean]);
-    setNewModelInput("");
-    setFeedback({ type: "success", text: `تم إضافة الطراز "${clean}".` });
-  }
-
-  function handleSaveModelEdit(index: number) {
-    if (!isSupervisor) return;
-    const clean = editingModelValue.trim();
-    if (!clean) return;
-    const oldModel = models[index];
-    updateModels(models.map((m, i) => (i === index ? clean : m)));
-    setItems((prev) =>
-      prev.map((it) => (it.model === oldModel ? { ...it, model: clean } : it))
-    );
-    setEditingModelIndex(null);
-    setEditingModelValue("");
-  }
-
-  function handleDeleteModel(index: number) {
-    if (!isSupervisor) return;
-    updateModels(models.filter((_, i) => i !== index));
-    if (editingModelIndex === index) setEditingModelIndex(null);
-  }
-
-  function handleAddDefect(e: FormEvent) {
-    e.preventDefault();
-    if (!isSupervisor) return;
-    const clean = newDefectInput.trim();
-    if (!clean) return;
-    if (defects.some((d) => d.toLowerCase() === clean.toLowerCase())) {
-      setFeedback({ type: "error", text: "هذا العيب مضاف بالفعل." });
-      return;
-    }
-    updateDefects([...defects, clean]);
-    setNewDefectInput("");
-    setFeedback({ type: "success", text: `تم إضافة العيب "${clean}".` });
-  }
-
-  function handleSaveDefectEdit(index: number) {
-    if (!isSupervisor) return;
-    const clean = editingDefectValue.trim();
-    if (!clean) return;
-    const oldDefect = defects[index];
-    updateDefects(defects.map((d, i) => (i === index ? clean : d)));
-    setItems((prev) =>
-      prev.map((it) => (it.defect === oldDefect ? { ...it, defect: clean } : it))
-    );
-    setEditingDefectIndex(null);
-    setEditingDefectValue("");
-  }
-
-  function handleDeleteDefect(index: number) {
-    if (!isSupervisor) return;
-    updateDefects(defects.filter((_, i) => i !== index));
-    if (editingDefectIndex === index) setEditingDefectIndex(null);
-  }
 
   function canEditReport(report: SavedReport): boolean {
     if (isSupervisor) return true;
@@ -2102,7 +1958,7 @@ function ReportsNewPage() {
       setSavedReports(next);
       saveJson(REPORTS_KEY, next);
       setEditingReportId(null);
-      setItems([createEmptyItem(area, models[0] || "", defects[0] || "")]);
+      setItems([createEmptyItem(area)]);
       setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير بنجاح." });
       return;
     }
@@ -2123,7 +1979,7 @@ function ReportsNewPage() {
     const next = [newReport, ...savedReports];
     setSavedReports(next);
     saveJson(REPORTS_KEY, next);
-    setItems([createEmptyItem(area, models[0] || "", defects[0] || "")]);
+    setItems([createEmptyItem(area)]);
     setFeedback({
       type: "success",
       text:
@@ -2221,208 +2077,6 @@ function ReportsNewPage() {
         </>
       ) : null}
 
-      {isSupervisor ? (
-        <section style={cardStyle}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              marginBottom: 14,
-              paddingBottom: 10,
-              borderBottom: "1px solid #f1f5f9",
-            }}
-          >
-            <Settings2 size={19} />
-            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-              إدارة الطرازات وأنواع العيوب (المشرفون فقط)
-            </h2>
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-            <div
-              style={{
-                flex: "1 1 320px",
-                border: "1px solid #e2e8f0",
-                borderRadius: 12,
-                padding: 14,
-                background: "#f8fafc",
-              }}
-            >
-              <h3 style={{ margin: "0 0 10px", fontSize: 14, fontWeight: 800 }}>
-                طرازات البطاريات ({models.length})
-              </h3>
-              <form
-                onSubmit={handleAddModel}
-                style={{ display: "flex", gap: 8, marginBottom: 10 }}
-              >
-                <input
-                  type="text"
-                  value={newModelInput}
-                  onChange={(e) => setNewModelInput(e.target.value)}
-                  placeholder="أضف طراز جديد..."
-                  style={{ ...inputControlStyle, flex: 1 }}
-                />
-                <button type="submit" style={primaryBtnStyle}>
-                  <Plus size={15} />
-                  <span>إضافة</span>
-                </button>
-              </form>
-              {models.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
-                  لا توجد طرازات مضافة حالياً.
-                </p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {models.map((m, idx) => (
-                    <div
-                      key={`${m}-${idx}`}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                        background: "#ffffff",
-                        padding: "6px 10px",
-                        borderRadius: 8,
-                        border: "1px solid #e2e8f0",
-                      }}
-                    >
-                      {editingModelIndex === idx ? (
-                        <>
-                          <input
-                            value={editingModelValue}
-                            onChange={(e) => setEditingModelValue(e.target.value)}
-                            style={{ ...inputControlStyle, padding: "5px 8px" }}
-                          />
-                          <button
-                            type="button"
-                            style={primaryBtnStyle}
-                            onClick={() => handleSaveModelEdit(idx)}
-                          >
-                            حفظ
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <strong style={{ fontSize: 13 }}>{m}</strong>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button
-                              type="button"
-                              style={secondaryBtnStyle}
-                              onClick={() => {
-                                setEditingModelIndex(idx);
-                                setEditingModelValue(m);
-                              }}
-                            >
-                              تعديل
-                            </button>
-                            <button
-                              type="button"
-                              style={secondaryBtnStyle}
-                              onClick={() => handleDeleteModel(idx)}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div
-              style={{
-                flex: "1 1 320px",
-                border: "1px solid #e2e8f0",
-                borderRadius: 12,
-                padding: 14,
-                background: "#f8fafc",
-              }}
-            >
-              <h3 style={{ margin: "0 0 10px", fontSize: 14, fontWeight: 800 }}>
-                أنواع العيوب ({defects.length})
-              </h3>
-              <form
-                onSubmit={handleAddDefect}
-                style={{ display: "flex", gap: 8, marginBottom: 10 }}
-              >
-                <input
-                  type="text"
-                  value={newDefectInput}
-                  onChange={(e) => setNewDefectInput(e.target.value)}
-                  placeholder="أضف نوع عيب..."
-                  style={{ ...inputControlStyle, flex: 1 }}
-                />
-                <button type="submit" style={primaryBtnStyle}>
-                  <Plus size={15} />
-                  <span>إضافة</span>
-                </button>
-              </form>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {defects.map((d, idx) => (
-                  <div
-                    key={`${d}-${idx}`}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 8,
-                      background: "#ffffff",
-                      padding: "6px 10px",
-                      borderRadius: 8,
-                      border: "1px solid #e2e8f0",
-                    }}
-                  >
-                    {editingDefectIndex === idx ? (
-                      <>
-                        <input
-                          value={editingDefectValue}
-                          onChange={(e) => setEditingDefectValue(e.target.value)}
-                          style={{ ...inputControlStyle, padding: "5px 8px" }}
-                        />
-                        <button
-                          type="button"
-                          style={primaryBtnStyle}
-                          onClick={() => handleSaveDefectEdit(idx)}
-                        >
-                          حفظ
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <strong style={{ fontSize: 13 }}>{d}</strong>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            type="button"
-                            style={secondaryBtnStyle}
-                            onClick={() => {
-                              setEditingDefectIndex(idx);
-                              setEditingDefectValue(d);
-                            }}
-                          >
-                            تعديل
-                          </button>
-                          <button
-                            type="button"
-                            style={secondaryBtnStyle}
-                            onClick={() => handleDeleteDefect(idx)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
       {isSupervisor || isInspector ? (
         <section style={cardStyle}>
           <div
@@ -2448,7 +2102,7 @@ function ReportsNewPage() {
                 style={secondaryBtnStyle}
                 onClick={() => {
                   setEditingReportId(null);
-                  setItems([createEmptyItem(area, models[0] || "", defects[0] || "")]);
+                  setItems([createEmptyItem(area)]);
                 }}
               >
                 إلغاء التعديل
@@ -2515,10 +2169,7 @@ function ReportsNewPage() {
               type="button"
               style={secondaryBtnStyle}
               onClick={() =>
-                setItems((prev) => [
-                  ...prev,
-                  createEmptyItem(area, models[0] || "", defects[0] || ""),
-                ])
+                setItems((prev) => [...prev, createEmptyItem(area)])
               }
             >
               <Plus size={15} />
@@ -2563,8 +2214,6 @@ function ReportsNewPage() {
               <HallFields
                 item={item}
                 hall={area}
-                models={models}
-                defects={defects}
                 onChange={(field, value) =>
                   setItems((prev) =>
                     prev.map((x) => (x.id === item.id ? { ...x, [field]: value } : x))
