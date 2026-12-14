@@ -15,6 +15,8 @@ import {
   Edit3,
   Users,
   Home,
+  Maximize2,
+  X,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -392,6 +394,74 @@ function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
   return `${username}__${day}__${shift}`;
 }
 
+function computeInspectorSummary(
+  insp: TeamProfile,
+  grid: WeeklyAttendanceGrid
+) {
+  let presentShifts = 0;
+  let absentShifts = 0;
+  let leaveShifts = 0;
+  let doubleDays = 0;
+
+  WEEK_DAYS.forEach((day) => {
+    let presentInDay = 0;
+    SHIFTS.forEach((shift) => {
+      const val = grid[cellKey(insp.username, day, shift)] || "";
+      if (val === "حاضر") {
+        presentShifts += 1;
+        presentInDay += 1;
+      } else if (val === "غياب") {
+        absentShifts += 1;
+      } else if (val === "إجازة") {
+        leaveShifts += 1;
+      }
+    });
+    if (presentInDay >= 2) {
+      doubleDays += 1;
+    }
+  });
+
+  return { presentShifts, absentShifts, leaveShifts, doubleDays };
+}
+
+function exportAttendanceSheet(grid: WeeklyAttendanceGrid) {
+  const headers: string[] = ["اسم المفتش", "الوظيفة"];
+  WEEK_DAYS.forEach((day) => {
+    SHIFTS.forEach((shift) => {
+      headers.push(`${day} - ${shift}`);
+    });
+  });
+  headers.push("إجمالي الحضور", "إجمالي الغياب", "إجمالي الإجازات", "أيام مطبّق");
+
+  const escapeCsv = (val: string | number) =>
+    `"${String(val ?? "").replace(/"/g, '""')}"`;
+
+  const rows = INSPECTOR_DIRECTORY.map((insp) => {
+    const sum = computeInspectorSummary(insp, grid);
+    const cols: Array<string | number> = [insp.name, insp.title];
+    WEEK_DAYS.forEach((day) => {
+      SHIFTS.forEach((shift) => {
+        cols.push(grid[cellKey(insp.username, day, shift)] || "—");
+      });
+    });
+    cols.push(sum.presentShifts, sum.absentShifts, sum.leaveShifts, sum.doubleDays);
+    return cols.map(escapeCsv).join(",");
+  });
+
+  const bom = "\uFEFF";
+  const blob = new Blob([bom + [headers.map(escapeCsv).join(","), ...rows].join("\n")], {
+    type: "application/vnd.ms-excel;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `tamam-inspectors-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 function loadJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -517,6 +587,10 @@ function WeeklyAttendanceTable({
   );
   const [doubleShiftDay, setDoubleShiftDay] = useState<WeekDayName>("السبت");
   const [doubleShiftPair, setDoubleShiftPair] = useState<"1-2" | "2-3">("1-2");
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [selectedInspector, setSelectedInspector] = useState<TeamProfile | null>(
+    null
+  );
 
   function setCell(
     username: string,
@@ -581,21 +655,45 @@ function WeeklyAttendanceTable({
             جدول الحضور والغياب والإجازات الأسبوعي للمفتشين (وردية أولى / تانية / تالتة)
           </h2>
         </div>
-        <span
-          style={{
-            padding: "5px 12px",
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 700,
-            background: canEdit ? "#ecfdf5" : "#f1f5f9",
-            color: canEdit ? "#065f46" : "#334155",
-            border: `1px solid ${canEdit ? "#a7f3d0" : "#cbd5e1"}`,
-          }}
-        >
-          {canEdit
-            ? "صلاحية المشرف: تعديل مباشر للخانات وتسجيل المطبّقين"
-            : "عرض المدير فقط: متابعة الجدول الأسبوعي (بدون تعديل)"}
-        </span>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => {
+              setSelectedInspector(null);
+              setZoomOpen(true);
+            }}
+          >
+            <Maximize2 size={14} />
+            <span>تكبير وعرض كل التفاصيل</span>
+          </button>
+
+          <button
+            type="button"
+            style={primaryBtnStyle}
+            onClick={() => exportAttendanceSheet(grid)}
+          >
+            <Download size={14} />
+            <span>تحميل شيت إكسل</span>
+          </button>
+
+          <span
+            style={{
+              padding: "5px 12px",
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 700,
+              background: canEdit ? "#ecfdf5" : "#f1f5f9",
+              color: canEdit ? "#065f46" : "#334155",
+              border: `1px solid ${canEdit ? "#a7f3d0" : "#cbd5e1"}`,
+            }}
+          >
+            {canEdit
+              ? "صلاحية المشرف: تعديل مباشر للخانات وتسجيل المطبّقين"
+              : "عرض المدير فقط: متابعة الجدول الأسبوعي (بدون تعديل)"}
+          </span>
+        </div>
       </div>
 
       {canEdit ? (
@@ -661,6 +759,26 @@ function WeeklyAttendanceTable({
           </button>
         </div>
       ) : null}
+
+      <div
+        onClick={() => {
+          setSelectedInspector(null);
+          setZoomOpen(true);
+        }}
+        style={{
+          marginBottom: 10,
+          padding: "8px 12px",
+          borderRadius: 10,
+          background: "#f8fafc",
+          border: "1px dashed #94a3b8",
+          fontSize: 12,
+          fontWeight: 700,
+          color: "#334155",
+          cursor: "pointer",
+        }}
+      >
+        اضغط هنا أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول بوضوح.
+      </div>
 
       <div style={{ overflowX: "auto" }}>
         <table
@@ -734,40 +852,24 @@ function WeeklyAttendanceTable({
           </thead>
           <tbody>
             {INSPECTOR_DIRECTORY.map((insp) => {
-              let presentShifts = 0;
-              let absentShifts = 0;
-              let leaveShifts = 0;
-              let doubleDays = 0;
-
-              WEEK_DAYS.forEach((day) => {
-                let presentInDay = 0;
-                SHIFTS.forEach((shift) => {
-                  const val = grid[cellKey(insp.username, day, shift)] || "";
-                  if (val === "حاضر") {
-                    presentShifts += 1;
-                    presentInDay += 1;
-                  } else if (val === "غياب") {
-                    absentShifts += 1;
-                  } else if (val === "إجازة") {
-                    leaveShifts += 1;
-                  }
-                });
-                if (presentInDay >= 2) {
-                  doubleDays += 1;
-                }
-              });
-
+              const sum = computeInspectorSummary(insp, grid);
               return (
                 <tr key={insp.username}>
                   <td
+                    onClick={() => {
+                      setSelectedInspector(insp);
+                      setZoomOpen(true);
+                    }}
+                    title="اضغط لعرض كل تفاصيل هذا المفتش"
                     style={{
                       border: "1px solid #cbd5e1",
                       padding: "6px 8px",
-                      fontWeight: 700,
+                      fontWeight: 800,
                       background: "#f8fafc",
                       position: "sticky",
                       right: 0,
                       zIndex: 1,
+                      cursor: "pointer",
                     }}
                   >
                     <div>{insp.name}</div>
@@ -834,13 +936,13 @@ function WeeklyAttendanceTable({
                     }}
                   >
                     <div>
-                      ح: <strong>{presentShifts}</strong> | غ:{" "}
-                      <strong>{absentShifts}</strong> | إج:{" "}
-                      <strong>{leaveShifts}</strong>
+                      ح: <strong>{sum.presentShifts}</strong> | غ:{" "}
+                      <strong>{sum.absentShifts}</strong> | إج:{" "}
+                      <strong>{sum.leaveShifts}</strong>
                     </div>
-                    {doubleDays > 0 ? (
+                    {sum.doubleDays > 0 ? (
                       <div style={{ color: "#0f766e", fontWeight: 800 }}>
-                        مطبّق: {doubleDays} يوم
+                        مطبّق: {sum.doubleDays} يوم
                       </div>
                     ) : null}
                   </td>
@@ -850,6 +952,200 @@ function WeeklyAttendanceTable({
           </tbody>
         </table>
       </div>
+
+      {zoomOpen ? (
+        <div
+          onClick={() => setZoomOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.75)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            zIndex: 999,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: 18,
+              padding: 20,
+              maxWidth: 1120,
+              width: "100%",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: 16,
+                paddingBottom: 12,
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>
+                  {selectedInspector
+                    ? `تفاصيل تمام المفتش: ${selectedInspector.name}`
+                    : "العرض التفصيلي الكامل لتمام المفتشين"}
+                </h3>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#64748b" }}>
+                  جميع الأيام والورديات والملخص الأسبوعي بوضوح كامل
+                </p>
+              </div>
+
+              <div style={{ display: "flex", gap: 8 }}>
+                {selectedInspector ? (
+                  <button
+                    type="button"
+                    style={secondaryBtnStyle}
+                    onClick={() => setSelectedInspector(null)}
+                  >
+                    عرض كل المفتشين
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  style={primaryBtnStyle}
+                  onClick={() => exportAttendanceSheet(grid)}
+                >
+                  <Download size={14} />
+                  <span>تحميل شيت إكسل</span>
+                </button>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  onClick={() => setZoomOpen(false)}
+                >
+                  <X size={15} />
+                  <span>إغلاق</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {(selectedInspector ? [selectedInspector] : INSPECTOR_DIRECTORY).map(
+                (insp) => {
+                  const sum = computeInspectorSummary(insp, grid);
+                  return (
+                    <div
+                      key={insp.username}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 14,
+                        padding: 14,
+                        background: "#f8fafc",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                          marginBottom: 10,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: 15 }}>{insp.name}</strong>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              color: "#64748b",
+                              marginRight: 8,
+                            }}
+                          >
+                            ({insp.title})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12, fontWeight: 800 }}>
+                          حضور:{" "}
+                          <span style={{ color: "#166534" }}>
+                            {sum.presentShifts}
+                          </span>{" "}
+                          | غياب:{" "}
+                          <span style={{ color: "#991b1b" }}>
+                            {sum.absentShifts}
+                          </span>{" "}
+                          | إجازة:{" "}
+                          <span style={{ color: "#1e40af" }}>
+                            {sum.leaveShifts}
+                          </span>
+                          {sum.doubleDays > 0 ? (
+                            <span style={{ color: "#0f766e", marginRight: 8 }}>
+                              | مطبّق: {sum.doubleDays} يوم
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fit, minmax(150px, 1fr))",
+                          gap: 8,
+                        }}
+                      >
+                        {WEEK_DAYS.map((day) => (
+                          <div
+                            key={day}
+                            style={{
+                              background: "#ffffff",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 10,
+                              padding: 8,
+                              fontSize: 12,
+                            }}
+                          >
+                            <div style={{ fontWeight: 800, marginBottom: 6 }}>
+                              {day}
+                            </div>
+                            {SHIFTS.map((shift) => {
+                              const val =
+                                grid[cellKey(insp.username, day, shift)] || "—";
+                              const st = getStatusStyle(
+                                val === "—" ? "" : (val as CellStatus)
+                              );
+                              return (
+                                <div
+                                  key={shift}
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    padding: "3px 6px",
+                                    borderRadius: 6,
+                                    marginBottom: 3,
+                                    ...st,
+                                  }}
+                                >
+                                  <span>{SHORT_SHIFT_LABELS[shift]}</span>
+                                  <span>{val}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -1845,7 +2141,7 @@ function ReportsNewPage() {
     <div
       dir="rtl"
       style={{
-        maxWidth: 1080,
+        maxWidth: 1120,
         margin: "0 auto",
         padding: "16px 14px 40px",
         color: "#0f172a",
