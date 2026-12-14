@@ -21,7 +21,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
+  ChevronLeft,
   Lock,
+  RotateCcw,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -57,6 +60,12 @@ const WEEK_DAYS = [
   "الجمعة",
 ] as const;
 type WeekDayName = (typeof WEEK_DAYS)[number];
+
+type WeekDayEntry = {
+  weekDay: WeekDayName;
+  dateIso: string;
+  shortDate: string;
+};
 
 type CellStatus = "" | "حاضر" | "غياب" | "إجازة";
 const CELL_STATUS_OPTIONS: CellStatus[] = ["", "حاضر", "غياب", "إجازة"];
@@ -540,16 +549,26 @@ function formatScrapRate(scrap: number, baseVolume: number): string {
   return `${rate.toFixed(1)}%`;
 }
 
-function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
-  return `${username}__${day}__${shift}`;
+function parseIsoDateLocal(dateIso: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-function datedCellKey(
-  username: string,
-  dateIso: string,
-  shift: ShiftName
-): string {
-  return `${username}__DATE__${dateIso}__${shift}`;
+function toIsoDateLocal(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function shiftIsoDateDays(dateIso: string, deltaDays: number): string {
+  const dt = parseIsoDateLocal(dateIso);
+  dt.setDate(dt.getDate() + deltaDays);
+  return toIsoDateLocal(dt);
 }
 
 function getArabicWeekDay(dateObj: Date): WeekDayName {
@@ -564,6 +583,44 @@ function getArabicWeekDay(dateObj: Date): WeekDayName {
     5: "الجمعة",
   };
   return map[dayIdx] ?? "السبت";
+}
+
+function getWeekDaysForDate(anchorIso: string): WeekDayEntry[] {
+  const anchor = parseIsoDateLocal(anchorIso);
+  // السبت = 6 في JS، لذا عدد الأيام منذ السبت هو (getDay() + 1) % 7
+  const offsetFromSaturday = (anchor.getDay() + 1) % 7;
+  const saturday = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth(),
+    anchor.getDate() - offsetFromSaturday
+  );
+
+  return WEEK_DAYS.map((weekDay, idx) => {
+    const dt = new Date(
+      saturday.getFullYear(),
+      saturday.getMonth(),
+      saturday.getDate() + idx
+    );
+    const dd = String(dt.getDate()).padStart(2, "0");
+    const mm = String(dt.getMonth() + 1).padStart(2, "0");
+    return {
+      weekDay,
+      dateIso: toIsoDateLocal(dt),
+      shortDate: `${dd}/${mm}`,
+    };
+  });
+}
+
+function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
+  return `${username}__${day}__${shift}`;
+}
+
+function datedCellKey(
+  username: string,
+  dateIso: string,
+  shift: ShiftName
+): string {
+  return `${username}__DATE__${dateIso}__${shift}`;
 }
 
 function getMonthDays(monthStr: string): Array<{
@@ -607,19 +664,26 @@ function readInspectorShiftStatus(
   return byWeekDay || "";
 }
 
-function computeInspectorSummary(
+function computeInspectorWeekSummary(
   insp: TeamProfile,
-  grid: WeeklyAttendanceGrid
+  grid: WeeklyAttendanceGrid,
+  weekDays: WeekDayEntry[]
 ) {
   let presentShifts = 0;
   let absentShifts = 0;
   let leaveShifts = 0;
   let doubleDays = 0;
 
-  WEEK_DAYS.forEach((day) => {
+  weekDays.forEach((d) => {
     let presentInDay = 0;
     SHIFTS.forEach((shift) => {
-      const val = grid[cellKey(insp.username, day, shift)] || "";
+      const val = readInspectorShiftStatus(
+        grid,
+        insp.username,
+        d.dateIso,
+        d.weekDay,
+        shift
+      );
       if (val === "حاضر") {
         presentShifts += 1;
         presentInDay += 1;
@@ -637,11 +701,14 @@ function computeInspectorSummary(
   return { presentShifts, absentShifts, leaveShifts, doubleDays };
 }
 
-function exportAttendanceSheet(grid: WeeklyAttendanceGrid) {
+function exportAttendanceSheet(
+  grid: WeeklyAttendanceGrid,
+  weekDays: WeekDayEntry[]
+) {
   const headers: string[] = ["اسم المفتش", "الوظيفة"];
-  WEEK_DAYS.forEach((day) => {
+  weekDays.forEach((d) => {
     SHIFTS.forEach((shift) => {
-      headers.push(`${day} - ${shift}`);
+      headers.push(`${d.weekDay} (${d.dateIso}) - ${shift}`);
     });
   });
   headers.push("إجمالي الحضور", "إجمالي الغياب", "إجمالي الإجازات", "أيام مطبّق");
@@ -650,11 +717,19 @@ function exportAttendanceSheet(grid: WeeklyAttendanceGrid) {
     `"${String(val ?? "").replace(/"/g, '""')}"`;
 
   const rows = INSPECTOR_DIRECTORY.map((insp) => {
-    const sum = computeInspectorSummary(insp, grid);
+    const sum = computeInspectorWeekSummary(insp, grid, weekDays);
     const cols: Array<string | number> = [insp.name, insp.title];
-    WEEK_DAYS.forEach((day) => {
+    weekDays.forEach((d) => {
       SHIFTS.forEach((shift) => {
-        cols.push(grid[cellKey(insp.username, day, shift)] || "—");
+        cols.push(
+          readInspectorShiftStatus(
+            grid,
+            insp.username,
+            d.dateIso,
+            d.weekDay,
+            shift
+          ) || "—"
+        );
       });
     });
     cols.push(sum.presentShifts, sum.absentShifts, sum.leaveShifts, sum.doubleDays);
@@ -668,7 +743,7 @@ function exportAttendanceSheet(grid: WeeklyAttendanceGrid) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `tamam-inspectors-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = `tamam-inspectors-${weekDays[0]?.dateIso || "week"}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -1365,30 +1440,46 @@ function WeeklyAttendanceTable({
   }
 
   const canEdit = role === "supervisor";
-  const [selectedDate, setSelectedDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const todayIso = toIsoDateLocal(new Date());
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [doubleShiftInspector, setDoubleShiftInspector] = useState(
     INSPECTOR_DIRECTORY[0]?.username || ""
   );
-  const [doubleShiftDay, setDoubleShiftDay] = useState<WeekDayName>("السبت");
+  const [doubleShiftDay, setDoubleShiftDay] = useState<WeekDayName>(() =>
+    getArabicWeekDay(parseIsoDateLocal(todayIso))
+  );
   const [doubleShiftPair, setDoubleShiftPair] = useState<"1-2" | "2-3">("1-2");
   const [zoomOpen, setZoomOpen] = useState(false);
   const [selectedInspector, setSelectedInspector] = useState<TeamProfile | null>(
     null
   );
 
+  const weekDays = getWeekDaysForDate(selectedDate);
+  const weekStartIso = weekDays[0]?.dateIso || selectedDate;
+  const weekEndIso = weekDays[weekDays.length - 1]?.dateIso || selectedDate;
+
+  function handleDatePick(nextIso: string) {
+    if (!nextIso) return;
+    setSelectedDate(nextIso);
+    setDoubleShiftDay(getArabicWeekDay(parseIsoDateLocal(nextIso)));
+  }
+
+  function handleDayColumnClick(dayEntry: WeekDayEntry) {
+    setSelectedDate(dayEntry.dateIso);
+    setDoubleShiftDay(dayEntry.weekDay);
+  }
+
   function setCell(
     username: string,
-    day: WeekDayName,
+    dayEntry: WeekDayEntry,
     shift: ShiftName,
     value: CellStatus
   ) {
     if (!canEdit) return;
     const next: WeeklyAttendanceGrid = {
       ...grid,
-      [cellKey(username, day, shift)]: value,
-      [datedCellKey(username, selectedDate, shift)]: value,
+      [cellKey(username, dayEntry.weekDay, shift)]: value,
+      [datedCellKey(username, dayEntry.dateIso, shift)]: value,
     };
     onChangeGrid(next);
     saveJson(WEEKLY_ATTENDANCE_KEY, next);
@@ -1396,16 +1487,23 @@ function WeeklyAttendanceTable({
 
   function applyDoubleShift() {
     if (!canEdit || !doubleShiftInspector) return;
+    const targetDayEntry =
+      weekDays.find((d) => d.weekDay === doubleShiftDay) ||
+      weekDays.find((d) => d.dateIso === selectedDate) ||
+      weekDays[0];
+    const targetDateIso = targetDayEntry?.dateIso || selectedDate;
+    const targetWeekDay = targetDayEntry?.weekDay || doubleShiftDay;
+
     const s1: ShiftName =
       doubleShiftPair === "1-2" ? "الوردية الأولى" : "الوردية الثانية";
     const s2: ShiftName =
       doubleShiftPair === "1-2" ? "الوردية الثانية" : "الوردية الثالثة";
     const next: WeeklyAttendanceGrid = {
       ...grid,
-      [cellKey(doubleShiftInspector, doubleShiftDay, s1)]: "حاضر",
-      [cellKey(doubleShiftInspector, doubleShiftDay, s2)]: "حاضر",
-      [datedCellKey(doubleShiftInspector, selectedDate, s1)]: "حاضر",
-      [datedCellKey(doubleShiftInspector, selectedDate, s2)]: "حاضر",
+      [cellKey(doubleShiftInspector, targetWeekDay, s1)]: "حاضر",
+      [cellKey(doubleShiftInspector, targetWeekDay, s2)]: "حاضر",
+      [datedCellKey(doubleShiftInspector, targetDateIso, s1)]: "حاضر",
+      [datedCellKey(doubleShiftInspector, targetDateIso, s2)]: "حاضر",
     };
     onChangeGrid(next);
     saveJson(WEEKLY_ATTENDANCE_KEY, next);
@@ -1440,12 +1538,45 @@ function WeeklyAttendanceTable({
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <CalendarCheck size={20} color="#0284c7" />
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-            جدول الحضور والغياب والإجازات الأسبوعي للمفتشين (وردية أولى / تانية / تالتة)
-          </h2>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+              جدول الحضور والغياب والإجازات للمفتشين (وردية أولى / تانية / تالتة)
+            </h2>
+            <div style={{ fontSize: 12, color: "#0369a1", fontWeight: 700, marginTop: 3 }}>
+              أسبوع: من {weekStartIso} إلى {weekEndIso} — اليوم المحدد:{" "}
+              {selectedDate}
+            </div>
+          </div>
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => handleDatePick(shiftIsoDateDays(selectedDate, -7))}
+          >
+            <ChevronRight size={14} />
+            <span>الأسبوع السابق</span>
+          </button>
+
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => handleDatePick(todayIso)}
+          >
+            <RotateCcw size={13} />
+            <span>الأسبوع الحالي</span>
+          </button>
+
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => handleDatePick(shiftIsoDateDays(selectedDate, 7))}
+          >
+            <span>الأسبوع التالي</span>
+            <ChevronLeft size={14} />
+          </button>
+
           <button
             type="button"
             style={secondaryBtnStyle}
@@ -1470,7 +1601,7 @@ function WeeklyAttendanceTable({
           <button
             type="button"
             style={primaryBtnStyle}
-            onClick={() => exportAttendanceSheet(grid)}
+            onClick={() => exportAttendanceSheet(grid, weekDays)}
           >
             <Download size={14} />
             <span>تحميل شيت إكسل</span>
@@ -1480,79 +1611,95 @@ function WeeklyAttendanceTable({
 
       {collapsed ? null : (
         <>
-          {canEdit ? (
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "flex-end",
-                gap: 10,
-                padding: 12,
-                marginBottom: 14,
-                borderRadius: 12,
-                background: "#f8fafc",
-                border: "1px solid #e2e8f0",
-              }}
-            >
-              <label style={{ ...fieldBoxStyle, flex: "0 1 160px" }}>
-                <span>تاريخ التسجيل الشهري</span>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  style={inputControlStyle}
-                />
-              </label>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "flex-end",
+              gap: 10,
+              padding: 12,
+              marginBottom: 14,
+              borderRadius: 12,
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <label style={{ ...fieldBoxStyle, flex: "0 1 190px" }}>
+              <span>تاريخ اليوم / الرجوع لأسبوع سابق</span>
+              <input
+                type="date"
+                aria-label="تاريخ اليوم أو الرجوع لأسبوع سابق"
+                value={selectedDate}
+                onChange={(e) => handleDatePick(e.target.value)}
+                style={inputControlStyle}
+              />
+            </label>
 
-              <label style={{ ...fieldBoxStyle, flex: "1 1 200px" }}>
-                <span>تسجيل سريع لمفتش مطبّق (حاضر ورديتين جنب بعض)</span>
-                <select
-                  value={doubleShiftInspector}
-                  onChange={(e) => setDoubleShiftInspector(e.target.value)}
-                  style={inputControlStyle}
+            {canEdit ? (
+              <>
+                <label style={{ ...fieldBoxStyle, flex: "1 1 200px" }}>
+                  <span>تسجيل سريع لمفتش مطبّق (حاضر ورديتين جنب بعض)</span>
+                  <select
+                    value={doubleShiftInspector}
+                    onChange={(e) => setDoubleShiftInspector(e.target.value)}
+                    style={inputControlStyle}
+                  >
+                    {INSPECTOR_DIRECTORY.map((insp) => (
+                      <option key={insp.username} value={insp.username}>
+                        {insp.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ ...fieldBoxStyle, flex: "0 1 155px" }}>
+                  <span>اليوم</span>
+                  <select
+                    value={doubleShiftDay}
+                    onChange={(e) => {
+                      const nextDay = e.target.value as WeekDayName;
+                      setDoubleShiftDay(nextDay);
+                      const matchEntry = weekDays.find(
+                        (wd) => wd.weekDay === nextDay
+                      );
+                      if (matchEntry) {
+                        setSelectedDate(matchEntry.dateIso);
+                      }
+                    }}
+                    style={inputControlStyle}
+                  >
+                    {weekDays.map((d) => (
+                      <option key={d.dateIso} value={d.weekDay}>
+                        {d.weekDay} ({d.shortDate})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ ...fieldBoxStyle, flex: "0 1 180px" }}>
+                  <span>الورديتان المتتاليتان</span>
+                  <select
+                    value={doubleShiftPair}
+                    onChange={(e) =>
+                      setDoubleShiftPair(e.target.value as "1-2" | "2-3")
+                    }
+                    style={inputControlStyle}
+                  >
+                    <option value="1-2">وردية أولى + تانية</option>
+                    <option value="2-3">وردية تانية + تالتة</option>
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  style={primaryBtnStyle}
+                  onClick={applyDoubleShift}
                 >
-                  {INSPECTOR_DIRECTORY.map((insp) => (
-                    <option key={insp.username} value={insp.username}>
-                      {insp.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ ...fieldBoxStyle, flex: "0 1 140px" }}>
-                <span>اليوم</span>
-                <select
-                  value={doubleShiftDay}
-                  onChange={(e) => setDoubleShiftDay(e.target.value as WeekDayName)}
-                  style={inputControlStyle}
-                >
-                  {WEEK_DAYS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ ...fieldBoxStyle, flex: "0 1 180px" }}>
-                <span>الورديتان المتتاليتان</span>
-                <select
-                  value={doubleShiftPair}
-                  onChange={(e) =>
-                    setDoubleShiftPair(e.target.value as "1-2" | "2-3")
-                  }
-                  style={inputControlStyle}
-                >
-                  <option value="1-2">وردية أولى + تانية</option>
-                  <option value="2-3">وردية تانية + تالتة</option>
-                </select>
-              </label>
-
-              <button type="button" style={primaryBtnStyle} onClick={applyDoubleShift}>
-                تطبيق "حاضر" في الورديتين
-              </button>
-            </div>
-          ) : null}
+                  تطبيق "حاضر" في الورديتين
+                </button>
+              </>
+            ) : null}
+          </div>
 
           <div
             onClick={() => {
@@ -1571,7 +1718,7 @@ function WeeklyAttendanceTable({
               cursor: "pointer",
             }}
           >
-            اضغط هنا أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول بوضوح.
+            اضغط على اسم أي يوم لاختيار تاريخه، أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول.
           </div>
 
           <div style={{ overflowX: "auto" }}>
@@ -1580,7 +1727,7 @@ function WeeklyAttendanceTable({
                 width: "100%",
                 borderCollapse: "collapse",
                 fontSize: 11,
-                minWidth: 1180,
+                minWidth: 1220,
               }}
             >
               <thead>
@@ -1600,19 +1747,29 @@ function WeeklyAttendanceTable({
                   >
                     اسم المفتش
                   </th>
-                  {WEEK_DAYS.map((day) => (
-                    <th
-                      key={day}
-                      colSpan={3}
-                      style={{
-                        border: "1px solid #334155",
-                        padding: "6px 4px",
-                        textAlign: "center",
-                      }}
-                    >
-                      {day}
-                    </th>
-                  ))}
+                  {weekDays.map((dayEntry) => {
+                    const isPicked = dayEntry.dateIso === selectedDate;
+                    return (
+                      <th
+                        key={dayEntry.dateIso}
+                        colSpan={3}
+                        onClick={() => handleDayColumnClick(dayEntry)}
+                        title={`اضغط لتحديد ${dayEntry.weekDay} (${dayEntry.dateIso})`}
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "6px 4px",
+                          textAlign: "center",
+                          cursor: "pointer",
+                          background: isPicked ? "#0284c7" : "#1b225c",
+                        }}
+                      >
+                        <div>{dayEntry.weekDay}</div>
+                        <div style={{ fontSize: 10, opacity: 0.92, marginTop: 2 }}>
+                          {dayEntry.shortDate}
+                        </div>
+                      </th>
+                    );
+                  })}
                   <th
                     rowSpan={2}
                     style={{
@@ -1626,17 +1783,17 @@ function WeeklyAttendanceTable({
                   </th>
                 </tr>
                 <tr style={{ background: "#26307a", color: "#f8fafc" }}>
-                  {WEEK_DAYS.map((day) =>
+                  {weekDays.map((dayEntry) =>
                     SHIFTS.map((shift) => (
                       <th
-                        key={`${day}-${shift}`}
+                        key={`${dayEntry.dateIso}-${shift}`}
                         style={{
                           border: "1px solid #334155",
                           padding: "4px 2px",
                           textAlign: "center",
                           minWidth: 48,
                         }}
-                        title={`${day} — ${shift}`}
+                        title={`${dayEntry.weekDay} (${dayEntry.dateIso}) — ${shift}`}
                       >
                         {SHORT_SHIFT_LABELS[shift]}
                       </th>
@@ -1646,7 +1803,7 @@ function WeeklyAttendanceTable({
               </thead>
               <tbody>
                 {INSPECTOR_DIRECTORY.map((insp) => {
-                  const sum = computeInspectorSummary(insp, grid);
+                  const sum = computeInspectorWeekSummary(insp, grid, weekDays);
                   return (
                     <tr key={insp.username}>
                       <td
@@ -1668,13 +1825,19 @@ function WeeklyAttendanceTable({
                       >
                         <div>{insp.name}</div>
                       </td>
-                      {WEEK_DAYS.map((day) =>
+                      {weekDays.map((dayEntry) =>
                         SHIFTS.map((shift) => {
-                          const val = grid[cellKey(insp.username, day, shift)] || "";
+                          const val = readInspectorShiftStatus(
+                            grid,
+                            insp.username,
+                            dayEntry.dateIso,
+                            dayEntry.weekDay,
+                            shift
+                          );
                           const st = getStatusStyle(val);
                           return (
                             <td
-                              key={`${insp.username}-${day}-${shift}`}
+                              key={`${insp.username}-${dayEntry.dateIso}-${shift}`}
                               style={{
                                 border: "1px solid #cbd5e1",
                                 padding: 2,
@@ -1684,12 +1847,12 @@ function WeeklyAttendanceTable({
                             >
                               {canEdit ? (
                                 <select
-                                  aria-label={`${insp.name} - ${day} - ${shift}`}
+                                  aria-label={`${insp.name} - ${dayEntry.weekDay} (${dayEntry.dateIso}) - ${shift}`}
                                   value={val}
                                   onChange={(e) =>
                                     setCell(
                                       insp.username,
-                                      day,
+                                      dayEntry,
                                       shift,
                                       e.target.value as CellStatus
                                     )
@@ -1795,7 +1958,7 @@ function WeeklyAttendanceTable({
                     : "العرض التفصيلي الكامل لتمام المفتشين"}
                 </h3>
                 <p style={{ margin: "4px 0 0", fontSize: 12, color: "#64748b" }}>
-                  جميع الأيام والورديات والملخص الأسبوعي بوضوح كامل
+                  أسبوع: {weekStartIso} إلى {weekEndIso} — جميع الأيام والورديات والملخص
                 </p>
               </div>
 
@@ -1812,7 +1975,7 @@ function WeeklyAttendanceTable({
                 <button
                   type="button"
                   style={primaryBtnStyle}
-                  onClick={() => exportAttendanceSheet(grid)}
+                  onClick={() => exportAttendanceSheet(grid, weekDays)}
                 >
                   <Download size={14} />
                   <span>تحميل شيت إكسل</span>
@@ -1831,7 +1994,7 @@ function WeeklyAttendanceTable({
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {(selectedInspector ? [selectedInspector] : INSPECTOR_DIRECTORY).map(
                 (insp) => {
-                  const sum = computeInspectorSummary(insp, grid);
+                  const sum = computeInspectorWeekSummary(insp, grid, weekDays);
                   return (
                     <div
                       key={insp.username}
@@ -1889,13 +2052,13 @@ function WeeklyAttendanceTable({
                         style={{
                           display: "grid",
                           gridTemplateColumns:
-                            "repeat(auto-fit, minmax(150px, 1fr))",
+                            "repeat(auto-fit, minmax(155px, 1fr))",
                           gap: 8,
                         }}
                       >
-                        {WEEK_DAYS.map((day) => (
+                        {weekDays.map((dayEntry) => (
                           <div
-                            key={day}
+                            key={dayEntry.dateIso}
                             style={{
                               background: "#ffffff",
                               border: "1px solid #e2e8f0",
@@ -1905,11 +2068,20 @@ function WeeklyAttendanceTable({
                             }}
                           >
                             <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                              {day}
+                              {dayEntry.weekDay}{" "}
+                              <span style={{ color: "#64748b", fontWeight: 600 }}>
+                                ({dayEntry.shortDate})
+                              </span>
                             </div>
                             {SHIFTS.map((shift) => {
                               const val =
-                                grid[cellKey(insp.username, day, shift)] || "—";
+                                readInspectorShiftStatus(
+                                  grid,
+                                  insp.username,
+                                  dayEntry.dateIso,
+                                  dayEntry.weekDay,
+                                  shift
+                                ) || "—";
                               const st = getStatusStyle(
                                 val === "—" ? "" : (val as CellStatus)
                               );
@@ -2723,7 +2895,7 @@ function HallFields({
 }
 
 function ReportsNewPage() {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = toIsoDateLocal(new Date());
   const [currentUser, setCurrentUser] = useState<ActiveUser>(() =>
     resolveSessionUser()
   );
