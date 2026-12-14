@@ -3,98 +3,16 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
-  useRouterState,
 } from "@tanstack/react-router";
-import {
-  ClipboardList,
-  Plus,
-  Trash2,
-  Camera,
-  Save,
-  Send,
-  Settings2,
-  TrendingUp,
-  AlertTriangle,
-  BarChart3,
-  Download,
-  CalendarCheck,
-  Edit3,
-  Users,
-  LogOut,
-  Lock,
-  LayoutGrid,
-} from "lucide-react";
+import { Lock } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "CHLORIDE QMS — نظام إدارة الجودة" },
-    ],
-  }),
-  component: RootDocument,
-});
-
 const SESSION_KEY = "chloride_qms_main_session_v1";
-const MODELS_KEY = "chloride_qms_models_v2";
-const DEFECTS_KEY = "chloride_qms_defects_v2";
-const REPORTS_KEY = "chloride_qms_reports_v2";
-const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
-
 const SHARED_PASSWORD = "12345678";
-
-// تبدأ قائمة الطرازات فاضية تماماً ويضيفها المشرفون
-const DEFAULT_MODELS: string[] = [];
-
-const DEFAULT_DEFECTS: string[] = [
-  "عيب شحن / ضعف جهد",
-  "تسريب حمض أو شروخ في الصندوق",
-  "عيب أقطاب / لحام داخلي",
-  "عيب ليبل أو ترميز / مظهر خارجي",
-  "بطارية مرتجعة تحتاج فحص تفصيلي",
-];
-
-const SHIFTS = ["الوردية الأولى", "الوردية الثانية", "الوردية الثالثة"] as const;
-type ShiftName = (typeof SHIFTS)[number];
-
-const SHORT_SHIFT_LABELS: Record<ShiftName, string> = {
-  "الوردية الأولى": "و1",
-  "الوردية الثانية": "و2",
-  "الوردية الثالثة": "و3",
-};
-
-const WEEK_DAYS = [
-  "السبت",
-  "الأحد",
-  "الإثنين",
-  "الثلاثاء",
-  "الأربعاء",
-  "الخميس",
-  "الجمعة",
-] as const;
-type WeekDayName = (typeof WEEK_DAYS)[number];
-
-type CellStatus = "" | "حاضر" | "غياب" | "إجازة";
-const CELL_STATUS_OPTIONS: CellStatus[] = ["", "حاضر", "غياب", "إجازة"];
 
 type RoleType = "manager" | "supervisor" | "inspector";
 
-type HallName =
-  | "صالة التجميع"
-  | "صالة الشحن"
-  | "صالة التصنيع"
-  | "قسم التغليف";
-
-const HALLS: HallName[] = [
-  "صالة التجميع",
-  "صالة الشحن",
-  "صالة التصنيع",
-  "قسم التغليف",
-];
-
-type QualityTeamMember = {
+type TeamMember = {
   username: string;
   email: string;
   name: string;
@@ -103,16 +21,11 @@ type QualityTeamMember = {
   sap?: string;
 };
 
-type ActiveSession = {
-  username: string;
-  email: string;
-  name: string;
-  title: string;
-  role: RoleType;
+type ActiveSession = TeamMember & {
   loggedInAt: string;
 };
 
-const QUALITY_MANAGERS: QualityTeamMember[] = [
+const TEAM_MEMBERS: TeamMember[] = [
   {
     username: "mohamed.ramadan",
     email: "mohamed.ramadan@chloride-qms.local",
@@ -120,9 +33,6 @@ const QUALITY_MANAGERS: QualityTeamMember[] = [
     title: "مدير الجودة",
     role: "manager",
   },
-];
-
-const QUALITY_SUPERVISORS: QualityTeamMember[] = [
   {
     username: "abdelrahman.basyouni",
     email: "abdelrahman.basyouni@chloride-qms.local",
@@ -151,9 +61,6 @@ const QUALITY_SUPERVISORS: QualityTeamMember[] = [
     title: "مشرف الجودة",
     role: "supervisor",
   },
-];
-
-const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
   { sap: "179", username: "ragab.fadel", email: "ragab.fadel.179@chloride-qms.local", name: "رجب علي فضل", title: "مفتش الجودة", role: "inspector" },
   { sap: "1463", username: "ahmed.salem", email: "ahmed.salem.1463@chloride-qms.local", name: "أحمد سالم", title: "مفتش الجودة", role: "inspector" },
   { sap: "125", username: "samy.nada", email: "samy.nada.125@chloride-qms.local", name: "سامي ندا", title: "مفتش الجودة", role: "inspector" },
@@ -179,211 +86,194 @@ const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
   { sap: "158", username: "mohamed.ismail", email: "mohamed.ismail.158@chloride-qms.local", name: "محمد إسماعيل", title: "مفتش الجودة", role: "inspector" },
 ];
 
-const ALL_QUALITY_MEMBERS: QualityTeamMember[] = [
-  ...QUALITY_MANAGERS,
-  ...QUALITY_SUPERVISORS,
-  ...INSPECTOR_DIRECTORY,
-];
+export const Route = createRootRoute({
+  head: () => ({
+    meta: [
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "CHLORIDE QMS — نظام إدارة الجودة" },
+    ],
+  }),
+  component: RootDocument,
+});
 
-type InspectionItem = {
-  id: string;
-  hall: HallName;
-  model: string;
-  line: string;
-  machine: string;
-  defect: string;
-  scrap: string;
-  scrapCount: string;
-  goodOutput: string;
-  hold: string;
-  quantity: string;
-  critical: boolean;
-  notes: string;
-  holdDetails: string;
-  photoNames: string[];
-};
-
-type SavedReport = {
-  id: string;
-  status: "draft" | "submitted";
-  date: string;
-  shift: ShiftName;
-  area: HallName;
-  createdBy: string;
-  createdByUsername: string;
-  createdByRole: RoleType;
-  items: InspectionItem[];
-  savedAt: string;
-  updatedAt?: string;
-};
-
-type WeeklyAttendanceGrid = Record<string, CellStatus>;
-
-type FlattenedRow = InspectionItem & {
-  date: string;
-  shift: string;
-  hall: HallName;
-  createdBy: string;
-  scrapTypeLabel: string;
-  numericScrap: number;
-  numericGood: number;
-  numericQty: number;
-};
-
-const cardStyle: CSSProperties = {
-  background: "#ffffff",
-  border: "1px solid #e2e8f0",
-  borderRadius: 16,
-  padding: 18,
-  marginBottom: 18,
-  boxShadow: "0 1px 3px rgba(15, 23, 42, 0.06)",
-  boxSizing: "border-box",
-};
-
-const kpiCardStyle: CSSProperties = {
-  flex: "1 1 180px",
-  minWidth: 0,
-  border: "1px solid #e2e8f0",
-  borderRadius: 12,
-  padding: 12,
-  background: "#f8fafc",
-  boxSizing: "border-box",
-};
-
-const fieldBoxStyle: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 6,
-  flex: "1 1 220px",
-  minWidth: 0,
-  fontSize: 13,
-  fontWeight: 700,
-  color: "#1e293b",
-};
-
-const inputControlStyle: CSSProperties = {
+const inputStyle: CSSProperties = {
   width: "100%",
   padding: "10px 12px",
   borderRadius: 10,
   border: "1px solid #cbd5e1",
-  background: "#ffffff",
-  color: "#0f172a",
   fontSize: 14,
-  fontWeight: 500,
   boxSizing: "border-box",
 };
 
-const secondaryBtnStyle: CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 6,
-  padding: "8px 13px",
-  borderRadius: 10,
-  border: "1px solid #cbd5e1",
-  background: "#f8fafc",
-  color: "#0f172a",
-  fontSize: 13,
-  fontWeight: 700,
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-
-const primaryBtnStyle: CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 6,
-  padding: "10px 16px",
-  borderRadius: 10,
-  border: "1px solid #0f172a",
-  background: "#0f172a",
-  color: "#ffffff",
-  fontSize: 13,
-  fontWeight: 700,
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-
-function parseNum(val?: string): number {
-  if (!val) return 0;
-  const match = String(val).match(/-?\d+(\.\d+)?/);
-  return match ? Number(match[0]) : 0;
-}
-
-function getRowScrapNumber(item: InspectionItem): number {
-  const countVal = parseNum(item.scrapCount);
-  if (countVal > 0) return countVal;
-  return parseNum(item.scrap);
-}
-
-function getScrapTypeLabel(item: InspectionItem): string {
-  const rawScrap = (item.scrap || "").trim();
-  const isPureNumber = rawScrap !== "" && /^\d+(\.\d+)?$/.test(rawScrap);
-  if (rawScrap && !isPureNumber) return rawScrap;
-  if (item.defect && item.defect.trim()) return item.defect.trim();
-  return "توالف غير مصنفة";
-}
-
-function formatScrapRate(scrap: number, baseVolume: number): string {
-  if (scrap <= 0 || baseVolume <= 0) return "0.0%";
-  const rate = (scrap / (scrap + baseVolume)) * 100;
-  return `${rate.toFixed(1)}%`;
-}
-
-function buildWelcomeMessage(session: ActiveSession): string {
-  const hour = new Date(session.loggedInAt || Date.now()).getHours();
-  const isMorning = hour < 12;
-  if (session.role === "manager") {
-    return isMorning
-      ? `يا صباح الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`
-      : `يا مساء الخير ياريس — أهلاً بك يا أستاذ ${session.name} (${session.title})`;
-  }
-  return `أهلاً بك يا ${session.name} (${session.title})`;
-}
-
-function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
-  return `${username}__${day}__${shift}`;
-}
-
-function loadJson<T>(key: string, fallback: T): T {
+function readSession(): ActiveSession | null {
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as T;
-    return parsed ?? fallback;
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as ActiveSession;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-function saveJson<T>(key: string, value: T) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // تجاهل أخطاء التخزين المحلي
+function RootLoginGate({
+  onSuccess,
+}: {
+  onSuccess: (session: ActiveSession) => void;
+}) {
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const key = identifier.trim().toLowerCase();
+    const member = TEAM_MEMBERS.find(
+      (m) => m.email.toLowerCase() === key || m.username.toLowerCase() === key
+    );
+    if (!member || password.trim() !== SHARED_PASSWORD) {
+      setError("بيانات الدخول غير صحيحة أو الحساب غير مسجل.");
+      return;
+    }
+    const session: ActiveSession = {
+      ...member,
+      loggedInAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } catch {
+      // تجاهل أخطاء التخزين
+    }
+    setError("");
+    onSuccess(session);
   }
+
+  return (
+    <div
+      dir="rtl"
+      style={{
+        minHeight: "100vh",
+        background: "#071327",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        boxSizing: "border-box",
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          background: "#ffffff",
+          border: "1px solid #e2e8f0",
+          borderRadius: 16,
+          padding: 22,
+          maxWidth: 400,
+          width: "100%",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>
+            CHLORIDE QMS
+          </h1>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+            تسجيل الدخول الموحد للنظام
+          </p>
+        </div>
+
+        {error ? (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: 10,
+              borderRadius: 10,
+              background: "#fef2f2",
+              color: "#991b1b",
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {error}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <input
+            type="text"
+            dir="ltr"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="البريد الإلكتروني أو اسم المستخدم"
+            style={inputStyle}
+          />
+          <input
+            type="password"
+            dir="ltr"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="كلمة المرور"
+            style={inputStyle}
+          />
+          <button
+            type="submit"
+            style={{
+              padding: "11px 14px",
+              borderRadius: 10,
+              border: "none",
+              background: "#071327",
+              color: "#ffffff",
+              fontSize: 14,
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            دخول
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            fontSize: 12,
+            color: "#64748b",
+            textAlign: "center",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Lock size={14} />
+          <span>الدخول بالحسابات المعتمدة فقط</span>
+        </div>
+      </form>
+    </div>
+  );
 }
 
-function createEmptyItem(
-  hall: HallName,
-  defaultModel = "",
-  defaultDefect = ""
-): InspectionItem {
-  return {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    hall,
-    model: defaultModel,
-    line: "",
-    machine: "",
-    defect: defaultDefect,
-    scrap: "",
-    scrapCount: "",
-    goodOutput: "",
-    hold: "",
-    quantity: "",
-    critical: false,
-    notes: "",
-    holdDetails: "",
-    photoNames: [],
-  };
+function RootDocument() {
+  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    setSession(readSession());
+    setReady(true);
+  }, []);
+
+  return (
+    <html lang="ar" dir="rtl">
+      <head>
+        <HeadContent />
+      </head>
+      <body style={{ margin: 0, background: "#f1f5f9", fontFamily: "inherit" }}>
+        {!ready ? null : !session ? (
+          <RootLoginGate onSuccess={(next) => setSession(next)} />
+        ) : (
+          <Outlet />
+        )}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
