@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -265,11 +265,149 @@ const inputStyle: CSSProperties = {
   boxSizing: "border-box",
 };
 
+function goToReports() {
+  if (typeof window !== "undefined") {
+    window.location.replace("/reports/new");
+  }
+}
+
 function IndexPage() {
-  const navigate = useNavigate();
   const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() =>
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ActiveSession | null;
+        if (parsed && (parsed.username || parsed.email)) {
+          goToReports();
+          return;
+        }
+      }
+    } catch {
+      // تجاهل أخطاء التخزين
+    }
+    setCheckingSession(false);
+  }, []);
+
+  function handleLogin(e: FormEvent) {
+    e.preventDefault();
+    const userKey = identifier.trim().toLowerCase();
+    const member = TEAM_MEMBERS.find(
+      (m) =>
+        m.email.toLowerCase() === userKey || m.username.toLowerCase() === userKey
+    );
+    if (!member || password.trim() !== SHARED_PASSWORD) {
+      setError("بيانات الدخول غير صحيحة أو الحساب غير مسجل.");
+      return;
+    }
+    const nextSession: ActiveSession = {
+      ...member,
+      loggedInAt: new Date().toISOString(),
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+    setError("");
+    goToReports();
+  }
+
+  if (checkingSession) {
+    return null;
+  }
+
+  return (
+    <div
+      dir="rtl"
+      style={{
+        minHeight: "100vh",
+        background: "#071327",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <form
+        onSubmit={handleLogin}
+        style={{ ...boxStyle, maxWidth: 400, width: "100%" }}
+      >
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>
+            CHLORIDE QMS
+          </h1>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+            تسجيل الدخول للنظام
+          </p>
+        </div>
+
+        {error ? (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: 10,
+              borderRadius: 10,
+              background: "#fef2f2",
+              color: "#991b1b",
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {error}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <input
+            type="text"
+            dir="ltr"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="البريد الإلكتروني أو اسم المستخدم"
+            style={inputStyle}
+          />
+          <input
+            type="password"
+            dir="ltr"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="كلمة المرور"
+            style={inputStyle}
+          />
+          <button
+            type="submit"
+            style={{
+              padding: "11px 14px",
+              borderRadius: 10,
+              border: "none",
+              background: "#071327",
+              color: "#ffffff",
+              fontSize: 14,
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            دخول
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            fontSize: 12,
+            color: "#64748b",
+            textAlign: "center",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Lock size={14} />
+          <span>الدخول بالحسابات المعتمدة فقط</span>
+        </div>
+      </form>
+    </div>
+  );
+}
