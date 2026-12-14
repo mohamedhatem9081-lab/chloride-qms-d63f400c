@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   ClipboardList,
   Plus,
@@ -13,10 +13,14 @@ import {
   CalendarCheck,
   Edit3,
   Users,
-  Home,
+  LogOut,
   Maximize2,
   X,
   Layers,
+  Search,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -216,13 +220,13 @@ const cardStyle: CSSProperties = {
   border: "1px solid #e2e8f0",
   borderRadius: 16,
   padding: 18,
-  marginBottom: 18,
+  marginBottom: 16,
   boxShadow: "0 1px 3px rgba(15, 23, 42, 0.06)",
   boxSizing: "border-box",
 };
 
 const kpiCardStyle: CSSProperties = {
-  flex: "1 1 180px",
+  flex: "1 1 170px",
   minWidth: 0,
   border: "1px solid #e2e8f0",
   borderRadius: 12,
@@ -340,6 +344,17 @@ function resolveSessionUser(): ActiveUser {
   }
 
   return fallback;
+}
+
+function handleLogoutToLogin() {
+  try {
+    SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // تجاهل
+  }
+  if (typeof window !== "undefined") {
+    window.location.replace("/");
+  }
 }
 
 function buildWelcomeMessage(user: ActiveUser): string {
@@ -558,13 +573,15 @@ function exportRowsToCsv(rows: FlattenedRow[]) {
 function HallInspectorEntriesCard({
   reports,
   selectedHall,
-  onSelectHall,
 }: {
   reports: SavedReport[];
   selectedHall: HallFilterValue;
-  onSelectHall: (next: HallFilterValue) => void;
 }) {
   const [selectedShift, setSelectedShift] = useState<string>("الكل");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [criticalOnly, setCriticalOnly] = useState<boolean>(false);
+
+  const q = searchQuery.trim().toLowerCase();
 
   const entries = reports.flatMap((rep) => {
     if (selectedShift !== "الكل" && rep.shift !== selectedShift) return [];
@@ -573,6 +590,24 @@ function HallInspectorEntriesCard({
       .map((item, index) => {
         const hall = item.hall || rep.area || "صالة التجميع";
         if (selectedHall !== "all" && hall !== selectedHall) return null;
+        if (criticalOnly && !item.critical) return null;
+
+        if (q) {
+          const hay = [
+            rep.createdBy,
+            item.model,
+            item.line,
+            item.machine,
+            item.defect,
+            item.scrap,
+            item.notes,
+            hall,
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(q)) return null;
+        }
+
         return {
           key: `${rep.id}-${item.id || index}`,
           reportId: rep.id,
@@ -607,77 +642,82 @@ function HallInspectorEntriesCard({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Layers size={20} />
+          <Layers size={20} color="#0284c7" />
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
             {activeTitle} ({entries.length} بند)
           </h2>
         </div>
 
-        <select
-          value={selectedShift}
-          onChange={(e) => setSelectedShift(e.target.value)}
-          style={{
-            ...inputControlStyle,
-            width: "auto",
-            padding: "7px 12px",
-            fontSize: 12,
-          }}
-        >
-          <option value="الكل">كل الورديات</option>
-          {SHIFTS.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setCriticalOnly((prev) => !prev)}
+            style={{
+              ...secondaryBtnStyle,
+              background: criticalOnly ? "#fee2e2" : "#f8fafc",
+              color: criticalOnly ? "#991b1b" : "#0f172a",
+              borderColor: criticalOnly ? "#fca5a5" : "#cbd5e1",
+            }}
+          >
+            <AlertTriangle size={14} />
+            <span>العيوب الحرجة فقط</span>
+          </button>
+
+          <select
+            value={selectedShift}
+            onChange={(e) => setSelectedShift(e.target.value)}
+            style={{
+              ...inputControlStyle,
+              width: "auto",
+              padding: "7px 12px",
+              fontSize: 12,
+            }}
+          >
+            <option value="الكل">كل الورديات</option>
+            {SHIFTS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* أزرار اختيار كل صالة على حدة */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 8,
-          marginBottom: 16,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => onSelectHall("all")}
+      {/* بحث سريع بالاسم أو الطراز أو العيب */}
+      <div style={{ position: "relative", marginBottom: 14 }}>
+        <Search
+          size={15}
+          color="#64748b"
           style={{
-            ...secondaryBtnStyle,
-            background: selectedHall === "all" ? "#0284c7" : "#f8fafc",
-            color: selectedHall === "all" ? "#ffffff" : "#0f172a",
-            borderColor: selectedHall === "all" ? "#0284c7" : "#cbd5e1",
+            position: "absolute",
+            right: 12,
+            top: "50%",
+            transform: "translateY(-50%)",
           }}
-        >
-          كل الصالات
-        </button>
-
-        {HALLS.map((hall) => {
-          const active = selectedHall === hall;
-          return (
-            <button
-              key={hall}
-              type="button"
-              onClick={() => onSelectHall(hall)}
-              style={{
-                ...secondaryBtnStyle,
-                background: active ? "#0284c7" : "#f8fafc",
-                color: active ? "#ffffff" : "#0f172a",
-                borderColor: active ? "#0284c7" : "#cbd5e1",
-              }}
-            >
-              {hall}
-            </button>
-          );
-        })}
+        />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="ابحث باسم المفتش، الطراز، العيب، أو الملاحظات..."
+          style={{ ...inputControlStyle, paddingRight: 36, fontSize: 13 }}
+        />
       </div>
 
       {entries.length === 0 ? (
-        <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-          لا توجد بنود مسجلة من المفتشين لهذه الصالة حتى الآن.
-        </p>
+        <div
+          style={{
+            padding: 18,
+            borderRadius: 12,
+            background: "#f8fafc",
+            border: "1px dashed #cbd5e1",
+            textAlign: "center",
+            fontSize: 13,
+            color: "#64748b",
+          }}
+        >
+          لا توجد بنود مطابقة للاختيار الحالي.
+        </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {entries.map(({ key, date, shift, hall, createdBy, status, item }) => (
@@ -827,6 +867,8 @@ function WeeklyAttendanceTable({
   grid: WeeklyAttendanceGrid;
   onChangeGrid: (next: WeeklyAttendanceGrid) => void;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
+
   if (role !== "manager" && role !== "supervisor") {
     return null;
   }
@@ -894,19 +936,28 @@ function WeeklyAttendanceTable({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 10,
-          marginBottom: 14,
-          paddingBottom: 12,
-          borderBottom: "1px solid #f1f5f9",
+          marginBottom: collapsed ? 0 : 14,
+          paddingBottom: collapsed ? 0 : 12,
+          borderBottom: collapsed ? "none" : "1px solid #f1f5f9",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <CalendarCheck size={20} />
+          <CalendarCheck size={20} color="#0284c7" />
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
             جدول الحضور والغياب والإجازات الأسبوعي للمفتشين (وردية أولى / تانية / تالتة)
           </h2>
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => setCollapsed((c) => !c)}
+          >
+            {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            <span>{collapsed ? "إظهار الجدول" : "طي الجدول"}</span>
+          </button>
+
           <button
             type="button"
             style={secondaryBtnStyle}
@@ -927,281 +978,269 @@ function WeeklyAttendanceTable({
             <Download size={14} />
             <span>تحميل شيت إكسل</span>
           </button>
+        </div>
+      </div>
 
-          <span
+      {collapsed ? null : (
+        <>
+          {canEdit ? (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-end",
+                gap: 10,
+                padding: 12,
+                marginBottom: 14,
+                borderRadius: 12,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <label style={{ ...fieldBoxStyle, flex: "1 1 200px" }}>
+                <span>تسجيل سريع لمفتش مطبّق (حاضر ورديتين جنب بعض)</span>
+                <select
+                  value={doubleShiftInspector}
+                  onChange={(e) => setDoubleShiftInspector(e.target.value)}
+                  style={inputControlStyle}
+                >
+                  {INSPECTOR_DIRECTORY.map((insp) => (
+                    <option key={insp.username} value={insp.username}>
+                      {insp.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ ...fieldBoxStyle, flex: "0 1 140px" }}>
+                <span>اليوم</span>
+                <select
+                  value={doubleShiftDay}
+                  onChange={(e) => setDoubleShiftDay(e.target.value as WeekDayName)}
+                  style={inputControlStyle}
+                >
+                  {WEEK_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ ...fieldBoxStyle, flex: "0 1 180px" }}>
+                <span>الورديتان المتتاليتان</span>
+                <select
+                  value={doubleShiftPair}
+                  onChange={(e) =>
+                    setDoubleShiftPair(e.target.value as "1-2" | "2-3")
+                  }
+                  style={inputControlStyle}
+                >
+                  <option value="1-2">وردية أولى + تانية</option>
+                  <option value="2-3">وردية تانية + تالتة</option>
+                </select>
+              </label>
+
+              <button type="button" style={primaryBtnStyle} onClick={applyDoubleShift}>
+                تطبيق "حاضر" في الورديتين
+              </button>
+            </div>
+          ) : null}
+
+          <div
+            onClick={() => {
+              setSelectedInspector(null);
+              setZoomOpen(true);
+            }}
             style={{
-              padding: "5px 12px",
-              borderRadius: 999,
+              marginBottom: 10,
+              padding: "8px 12px",
+              borderRadius: 10,
+              background: "#f8fafc",
+              border: "1px dashed #94a3b8",
               fontSize: 12,
               fontWeight: 700,
-              background: canEdit ? "#ecfdf5" : "#f1f5f9",
-              color: canEdit ? "#065f46" : "#334155",
-              border: `1px solid ${canEdit ? "#a7f3d0" : "#cbd5e1"}`,
+              color: "#334155",
+              cursor: "pointer",
             }}
           >
-            {canEdit
-              ? "صلاحية المشرف: تعديل مباشر للخانات وتسجيل المطبّقين"
-              : "عرض المدير فقط: متابعة الجدول الأسبوعي (بدون تعديل)"}
-          </span>
-        </div>
-      </div>
+            اضغط هنا أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول بوضوح.
+          </div>
 
-      {canEdit ? (
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "flex-end",
-            gap: 10,
-            padding: 12,
-            marginBottom: 14,
-            borderRadius: 12,
-            background: "#f8fafc",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <label style={{ ...fieldBoxStyle, flex: "1 1 200px" }}>
-            <span>تسجيل سريع لمفتش مطبّق (حاضر ورديتين جنب بعض)</span>
-            <select
-              value={doubleShiftInspector}
-              onChange={(e) => setDoubleShiftInspector(e.target.value)}
-              style={inputControlStyle}
+          <div style={{ overflowX: "auto" }}>
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                fontSize: 11,
+                minWidth: 1180,
+              }}
             >
-              {INSPECTOR_DIRECTORY.map((insp) => (
-                <option key={insp.username} value={insp.username}>
-                  {insp.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label style={{ ...fieldBoxStyle, flex: "0 1 140px" }}>
-            <span>اليوم</span>
-            <select
-              value={doubleShiftDay}
-              onChange={(e) => setDoubleShiftDay(e.target.value as WeekDayName)}
-              style={inputControlStyle}
-            >
-              {WEEK_DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label style={{ ...fieldBoxStyle, flex: "0 1 180px" }}>
-            <span>الورديتان المتتاليتان</span>
-            <select
-              value={doubleShiftPair}
-              onChange={(e) =>
-                setDoubleShiftPair(e.target.value as "1-2" | "2-3")
-              }
-              style={inputControlStyle}
-            >
-              <option value="1-2">وردية أولى + تانية</option>
-              <option value="2-3">وردية تانية + تالتة</option>
-            </select>
-          </label>
-
-          <button type="button" style={primaryBtnStyle} onClick={applyDoubleShift}>
-            تطبيق "حاضر" في الورديتين
-          </button>
-        </div>
-      ) : null}
-
-      <div
-        onClick={() => {
-          setSelectedInspector(null);
-          setZoomOpen(true);
-        }}
-        style={{
-          marginBottom: 10,
-          padding: "8px 12px",
-          borderRadius: 10,
-          background: "#f8fafc",
-          border: "1px dashed #94a3b8",
-          fontSize: 12,
-          fontWeight: 700,
-          color: "#334155",
-          cursor: "pointer",
-        }}
-      >
-        اضغط هنا أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول بوضوح.
-      </div>
-
-      <div style={{ overflowX: "auto" }}>
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: 11,
-            minWidth: 1180,
-          }}
-        >
-          <thead>
-            <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-              <th
-                rowSpan={2}
-                style={{
-                  border: "1px solid #334155",
-                  padding: "8px 10px",
-                  textAlign: "right",
-                  minWidth: 170,
-                  position: "sticky",
-                  right: 0,
-                  background: "#0f172a",
-                  zIndex: 2,
-                }}
-              >
-                اسم المفتش
-              </th>
-              {WEEK_DAYS.map((day) => (
-                <th
-                  key={day}
-                  colSpan={3}
-                  style={{
-                    border: "1px solid #334155",
-                    padding: "6px 4px",
-                    textAlign: "center",
-                  }}
-                >
-                  {day}
-                </th>
-              ))}
-              <th
-                rowSpan={2}
-                style={{
-                  border: "1px solid #334155",
-                  padding: "6px 8px",
-                  textAlign: "center",
-                  minWidth: 120,
-                }}
-              >
-                ملخص الأسبوع
-              </th>
-            </tr>
-            <tr style={{ background: "#1e293b", color: "#f8fafc" }}>
-              {WEEK_DAYS.map((day) =>
-                SHIFTS.map((shift) => (
+              <thead>
+                <tr style={{ background: "#0f172a", color: "#ffffff" }}>
                   <th
-                    key={`${day}-${shift}`}
+                    rowSpan={2}
                     style={{
                       border: "1px solid #334155",
-                      padding: "4px 2px",
-                      textAlign: "center",
-                      minWidth: 48,
-                    }}
-                    title={`${day} — ${shift}`}
-                  >
-                    {SHORT_SHIFT_LABELS[shift]}
-                  </th>
-                ))
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {INSPECTOR_DIRECTORY.map((insp) => {
-              const sum = computeInspectorSummary(insp, grid);
-              return (
-                <tr key={insp.username}>
-                  <td
-                    onClick={() => {
-                      setSelectedInspector(insp);
-                      setZoomOpen(true);
-                    }}
-                    title="اضغط لعرض كل تفاصيل هذا المفتش"
-                    style={{
-                      border: "1px solid #cbd5e1",
-                      padding: "6px 8px",
-                      fontWeight: 800,
-                      background: "#f8fafc",
+                      padding: "8px 10px",
+                      textAlign: "right",
+                      minWidth: 170,
                       position: "sticky",
                       right: 0,
-                      zIndex: 1,
-                      cursor: "pointer",
+                      background: "#0f172a",
+                      zIndex: 2,
                     }}
                   >
-                    <div>{insp.name}</div>
-                  </td>
+                    اسم المفتش
+                  </th>
+                  {WEEK_DAYS.map((day) => (
+                    <th
+                      key={day}
+                      colSpan={3}
+                      style={{
+                        border: "1px solid #334155",
+                        padding: "6px 4px",
+                        textAlign: "center",
+                      }}
+                    >
+                      {day}
+                    </th>
+                  ))}
+                  <th
+                    rowSpan={2}
+                    style={{
+                      border: "1px solid #334155",
+                      padding: "6px 8px",
+                      textAlign: "center",
+                      minWidth: 120,
+                    }}
+                  >
+                    ملخص الأسبوع
+                  </th>
+                </tr>
+                <tr style={{ background: "#1e293b", color: "#f8fafc" }}>
                   {WEEK_DAYS.map((day) =>
-                    SHIFTS.map((shift) => {
-                      const val = grid[cellKey(insp.username, day, shift)] || "";
-                      const st = getStatusStyle(val);
-                      return (
-                        <td
-                          key={`${insp.username}-${day}-${shift}`}
-                          style={{
-                            border: "1px solid #cbd5e1",
-                            padding: 2,
-                            textAlign: "center",
-                            ...st,
-                          }}
-                        >
-                          {canEdit ? (
-                            <select
-                              aria-label={`${insp.name} - ${day} - ${shift}`}
-                              value={val}
-                              onChange={(e) =>
-                                setCell(
-                                  insp.username,
-                                  day,
-                                  shift,
-                                  e.target.value as CellStatus
-                                )
-                              }
+                    SHIFTS.map((shift) => (
+                      <th
+                        key={`${day}-${shift}`}
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "4px 2px",
+                          textAlign: "center",
+                          minWidth: 48,
+                        }}
+                        title={`${day} — ${shift}`}
+                      >
+                        {SHORT_SHIFT_LABELS[shift]}
+                      </th>
+                    ))
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {INSPECTOR_DIRECTORY.map((insp) => {
+                  const sum = computeInspectorSummary(insp, grid);
+                  return (
+                    <tr key={insp.username}>
+                      <td
+                        onClick={() => {
+                          setSelectedInspector(insp);
+                          setZoomOpen(true);
+                        }}
+                        title="اضغط لعرض كل تفاصيل هذا المفتش"
+                        style={{
+                          border: "1px solid #cbd5e1",
+                          padding: "6px 8px",
+                          fontWeight: 800,
+                          background: "#f8fafc",
+                          position: "sticky",
+                          right: 0,
+                          zIndex: 1,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <div>{insp.name}</div>
+                      </td>
+                      {WEEK_DAYS.map((day) =>
+                        SHIFTS.map((shift) => {
+                          const val = grid[cellKey(insp.username, day, shift)] || "";
+                          const st = getStatusStyle(val);
+                          return (
+                            <td
+                              key={`${insp.username}-${day}-${shift}`}
                               style={{
-                                width: "100%",
-                                border: "none",
-                                background: "transparent",
-                                fontSize: 10,
-                                fontWeight: 700,
-                                color: "inherit",
+                                border: "1px solid #cbd5e1",
+                                padding: 2,
                                 textAlign: "center",
-                                cursor: "pointer",
-                                padding: "4px 0",
+                                ...st,
                               }}
                             >
-                              {CELL_STATUS_OPTIONS.map((opt) => (
-                                <option key={opt || "empty"} value={opt}>
-                                  {opt || "—"}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span>{val || "—"}</span>
-                          )}
-                        </td>
-                      );
-                    })
-                  )}
-                  <td
-                    style={{
-                      border: "1px solid #cbd5e1",
-                      padding: "4px 6px",
-                      fontSize: 10,
-                      lineHeight: 1.5,
-                      background: "#f8fafc",
-                      textAlign: "center",
-                    }}
-                  >
-                    <div>
-                      ح: <strong>{sum.presentShifts}</strong> | غ:{" "}
-                      <strong>{sum.absentShifts}</strong> | إج:{" "}
-                      <strong>{sum.leaveShifts}</strong>
-                    </div>
-                    {sum.doubleDays > 0 ? (
-                      <div style={{ color: "#0f766e", fontWeight: 800 }}>
-                        مطبّق: {sum.doubleDays} يوم
-                      </div>
-                    ) : null}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                              {canEdit ? (
+                                <select
+                                  aria-label={`${insp.name} - ${day} - ${shift}`}
+                                  value={val}
+                                  onChange={(e) =>
+                                    setCell(
+                                      insp.username,
+                                      day,
+                                      shift,
+                                      e.target.value as CellStatus
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    border: "none",
+                                    background: "transparent",
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    color: "inherit",
+                                    textAlign: "center",
+                                    cursor: "pointer",
+                                    padding: "4px 0",
+                                  }}
+                                >
+                                  {CELL_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt || "empty"} value={opt}>
+                                      {opt || "—"}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span>{val || "—"}</span>
+                              )}
+                            </td>
+                          );
+                        })
+                      )}
+                      <td
+                        style={{
+                          border: "1px solid #cbd5e1",
+                          padding: "4px 6px",
+                          fontSize: 10,
+                          lineHeight: 1.5,
+                          background: "#f8fafc",
+                          textAlign: "center",
+                        }}
+                      >
+                        <div>
+                          ح: <strong>{sum.presentShifts}</strong> | غ:{" "}
+                          <strong>{sum.absentShifts}</strong> | إج:{" "}
+                          <strong>{sum.leaveShifts}</strong>
+                        </div>
+                        {sum.doubleDays > 0 ? (
+                          <div style={{ color: "#0f766e", fontWeight: 800 }}>
+                            مطبّق: {sum.doubleDays} يوم
+                          </div>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {zoomOpen ? (
         <div
@@ -1401,6 +1440,8 @@ function WeeklyAttendanceTable({
 }
 
 function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
+  const [collapsed, setCollapsed] = useState(true);
+
   if (role !== "manager" && role !== "supervisor") {
     return null;
   }
@@ -1414,115 +1455,123 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
           alignItems: "center",
           justifyContent: "space-between",
           gap: 10,
-          marginBottom: 14,
-          paddingBottom: 10,
-          borderBottom: "1px solid #f1f5f9",
+          marginBottom: collapsed ? 0 : 14,
+          paddingBottom: collapsed ? 0 : 10,
+          borderBottom: collapsed ? "none" : "1px solid #f1f5f9",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Users size={19} />
+          <Users size={19} color="#0284c7" />
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-            فريق الجودة وأسماء الدخول والبريد الإلكتروني
+            فريق الجودة وأسماء الدخول والبريد الإلكتروني ({ALL_PROFILES.length})
           </h2>
         </div>
-        <span style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
-          إجمالي الأعضاء: {ALL_PROFILES.length}
-        </span>
+
+        <button
+          type="button"
+          style={secondaryBtnStyle}
+          onClick={() => setCollapsed((c) => !c)}
+        >
+          {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          <span>{collapsed ? "عرض القائمة" : "إخفاء القائمة"}</span>
+        </button>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
-        <div
-          style={{
-            border: "1px solid #e2e8f0",
-            borderRadius: 12,
-            padding: 12,
-            background: "#f8fafc",
-          }}
-        >
-          <strong>مدير الجودة:</strong>{" "}
-          {QUALITY_MANAGERS.map((m) => (
-            <span key={m.username}>
-              {m.name} —{" "}
-              <span dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
-                {m.username}
-              </span>{" "}
-              ({" "}
-              <span dir="ltr" style={{ color: "#0f766e", fontWeight: 700 }}>
-                {m.email}
-              </span>
-              )
-            </span>
-          ))}
-        </div>
-
-        <div
-          style={{
-            border: "1px solid #e2e8f0",
-            borderRadius: 12,
-            padding: 12,
-            background: "#f8fafc",
-          }}
-        >
-          <strong>المشرف العام والمشرفون:</strong>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
-            {QUALITY_SUPERVISORS.map((s) => (
-              <span
-                key={s.username}
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: 8,
-                  padding: "6px 10px",
-                }}
-              >
-                <strong>{s.name}</strong> —{" "}
+      {collapsed ? null : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
+          <div
+            style={{
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: 12,
+              background: "#f8fafc",
+            }}
+          >
+            <strong>مدير الجودة:</strong>{" "}
+            {QUALITY_MANAGERS.map((m) => (
+              <span key={m.username}>
+                {m.name} —{" "}
                 <span dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
-                  {s.username}
+                  {m.username}
                 </span>{" "}
-                |{" "}
+                ({" "}
                 <span dir="ltr" style={{ color: "#0f766e", fontWeight: 700 }}>
-                  {s.email}
+                  {m.email}
                 </span>
+                )
               </span>
             ))}
           </div>
-        </div>
 
-        <div
-          style={{
-            border: "1px solid #e2e8f0",
-            borderRadius: 12,
-            padding: 12,
-            background: "#f8fafc",
-          }}
-        >
-          <strong>مفتشو الجودة ({INSPECTOR_DIRECTORY.length}):</strong>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-            {INSPECTOR_DIRECTORY.map((insp) => (
-              <div
-                key={insp.username}
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: 8,
-                  padding: "6px 10px",
-                  flex: "1 1 250px",
-                  minWidth: 0,
-                  boxSizing: "border-box",
-                }}
-              >
-                <strong>{insp.name}</strong>
-                <div dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
-                  {insp.username}
+          <div
+            style={{
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: 12,
+              background: "#f8fafc",
+            }}
+          >
+            <strong>المشرف العام والمشرفون:</strong>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+              {QUALITY_SUPERVISORS.map((s) => (
+                <span
+                  key={s.username}
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 8,
+                    padding: "6px 10px",
+                  }}
+                >
+                  <strong>{s.name}</strong> —{" "}
+                  <span dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
+                    {s.username}
+                  </span>{" "}
+                  |{" "}
+                  <span dir="ltr" style={{ color: "#0f766e", fontWeight: 700 }}>
+                    {s.email}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: 12,
+              background: "#f8fafc",
+            }}
+          >
+            <strong>مفتشو الجودة ({INSPECTOR_DIRECTORY.length}):</strong>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+              {INSPECTOR_DIRECTORY.map((insp) => (
+                <div
+                  key={insp.username}
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 8,
+                    padding: "6px 10px",
+                    flex: "1 1 250px",
+                    minWidth: 0,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <strong>{insp.name}</strong>
+                  <div dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
+                    {insp.username}
+                  </div>
+                  <div dir="ltr" style={{ color: "#0f766e", fontSize: 11 }}>
+                    {insp.email}
+                  </div>
                 </div>
-                <div dir="ltr" style={{ color: "#0f766e", fontSize: 11 }}>
-                  {insp.email}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -1665,7 +1714,7 @@ function AnalyticsAndHallsDashboard({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <BarChart3 size={20} />
+          <BarChart3 size={20} color="#0284c7" />
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
             داشبورد تحليل التوالف وأنواعها ({role === "manager" ? "للمدير" : "للمشرفين"})
           </h2>
@@ -1721,10 +1770,12 @@ function AnalyticsAndHallsDashboard({
         </div>
       </div>
 
-      {latestDay && latestDay.isIncreased ? (
+      {/* شريط حالة ذكي */}
+      {totalCriticalAll > 0 || (latestDay && latestDay.isIncreased) ? (
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
             gap: 10,
             padding: "12px 14px",
@@ -1739,14 +1790,37 @@ function AnalyticsAndHallsDashboard({
         >
           <AlertTriangle size={18} />
           <span>
-            تنبيه زيادة توالف: يوم ({latestDay.date}) سجل ({latestDay.totalScrap})
-            بزيادة (+{latestDay.diffFromPrev}) عن اليوم السابق ({latestDay.prevScrap}).
+            {totalCriticalAll > 0
+              ? `يوجد (${totalCriticalAll}) عيب حرج مسجل — `
+              : ""}
+            {latestDay && latestDay.isIncreased
+              ? `زيادة توالف في يوم (${latestDay.date}) بقيمة (${latestDay.totalScrap}) (+${latestDay.diffFromPrev} عن اليوم السابق).`
+              : "يرجى متابعة البنود الحرجة."}
           </span>
         </div>
-      ) : null}
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 14px",
+            borderRadius: 12,
+            marginBottom: 14,
+            background: "#ecfdf5",
+            border: "1px solid #a7f3d0",
+            color: "#065f46",
+            fontSize: 12,
+            fontWeight: 700,
+          }}
+        >
+          <CheckCircle2 size={16} />
+          <span>حالة التشغيل مستقرة — لا توجد عيوب حرجة أو ارتفاع مفاجئ في التوالف.</span>
+        </div>
+      )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 18 }}>
-        <div style={kpiCardStyle}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #dc2626" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             إجمالي التوالف
           </div>
@@ -1754,7 +1828,7 @@ function AnalyticsAndHallsDashboard({
             {totalScrapAll}
           </div>
         </div>
-        <div style={kpiCardStyle}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #0284c7" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             نسبة التوالف العامة
           </div>
@@ -1762,7 +1836,7 @@ function AnalyticsAndHallsDashboard({
             {overallScrapRate}
           </div>
         </div>
-        <div style={kpiCardStyle}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #059669" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             الإنتاج السليم
           </div>
@@ -1770,7 +1844,7 @@ function AnalyticsAndHallsDashboard({
             {totalGoodAll}
           </div>
         </div>
-        <div style={kpiCardStyle}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #0f172a" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             العيوب الحرجة
           </div>
@@ -1847,7 +1921,7 @@ function AnalyticsAndHallsDashboard({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-          <TrendingUp size={17} />
+          <TrendingUp size={17} color="#0284c7" />
           <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>
             تطور التوالف يوم بيوم ({dailySeries.length} يوم)
           </h3>
@@ -2175,6 +2249,16 @@ function ReportsNewPage() {
   const isSupervisor = currentUser.role === "supervisor";
   const isInspector = currentUser.role === "inspector";
 
+  function countItemsInHall(hall: HallName): number {
+    return savedReports.reduce((total, rep) => {
+      const repItems = Array.isArray(rep.items) ? rep.items : [];
+      const matching = repItems.filter(
+        (it) => (it.hall || rep.area || "صالة التجميع") === hall
+      );
+      return total + matching.length;
+    }, 0);
+  }
+
   function handleSelectTopHall(next: HallFilterValue) {
     setTopHallChoice(next);
     if (next !== "all") {
@@ -2206,6 +2290,12 @@ function ReportsNewPage() {
 
   function deleteReport(reportId: string) {
     if (!isSupervisor) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("هل أنت متأكد من حذف هذا التقرير؟")
+    ) {
+      return;
+    }
     const next = savedReports.filter((r) => r.id !== reportId);
     setSavedReports(next);
     saveJson(REPORTS_KEY, next);
@@ -2276,6 +2366,11 @@ function ReportsNewPage() {
     ? savedReports.filter((r) => r.createdByUsername === currentUser.username)
     : savedReports;
 
+  const totalAllHallItems = HALLS.reduce(
+    (sum, h) => sum + countItemsInHall(h),
+    0
+  );
+
   return (
     <div
       dir="rtl"
@@ -2287,12 +2382,13 @@ function ReportsNewPage() {
         boxSizing: "border-box",
       }}
     >
+      {/* هيدر كلورايد + الترحيب + زر الخروج */}
       <section
         style={{
           ...cardStyle,
-          background: "#0f172a",
+          background: "#071327",
           color: "#ffffff",
-          borderColor: "#0f172a",
+          borderColor: "#071327",
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",
@@ -2301,40 +2397,54 @@ function ReportsNewPage() {
         }}
       >
         <div>
-          <div style={{ fontSize: 17, fontWeight: 800 }}>
-            {buildWelcomeMessage(currentUser)}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span
+              style={{
+                padding: "3px 9px",
+                borderRadius: 999,
+                background: "#0284c7",
+                color: "#ffffff",
+                fontSize: 11,
+                fontWeight: 800,
+              }}
+            >
+              CHLORIDE QMS
+            </span>
+            <span style={{ fontSize: 17, fontWeight: 800 }}>
+              {buildWelcomeMessage(currentUser)}
+            </span>
           </div>
-          <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 5 }}>
             {isManager
-              ? "وضع المدير: عرض ومتابعة فقط بدون تعديل"
+              ? "صلاحية المدير: عرض ومتابعة تقارير الصالات والداشبورد"
               : isSupervisor
-              ? "وضع المشرف: صلاحية كاملة للإضافة والتعديل والحذف"
-              : "وضع المفتش: تسجيل وتعديل تقارير الفحص والتوالف الخاصة بك فقط"}
+              ? "صلاحية المشرف: متابعة الصالات، إدارة التمام، وإضافة/تعديل التقارير"
+              : "صلاحية المفتش: تسجيل وتعديل تقارير الفحص والتوالف الخاصة بك"}
           </div>
         </div>
 
-        <Link
-          to="/"
+        <button
+          type="button"
+          onClick={handleLogoutToLogin}
           style={{
             ...secondaryBtnStyle,
             background: "#1e293b",
             color: "#ffffff",
             borderColor: "#475569",
-            textDecoration: "none",
           }}
         >
-          <Home size={15} />
-          <span>الواجهة الرئيسية</span>
-        </Link>
+          <LogOut size={15} />
+          <span>خروج</span>
+        </button>
       </section>
 
-      {/* شريط اختيارات تقارير كل صالة على حدة فوق خالص للمشرف والمدير */}
+      {/* شريط اختيارات تقارير كل صالة على حدة مع عداد البنود */}
       {isManager || isSupervisor ? (
         <section
           style={{
             ...cardStyle,
-            background: "#eff6ff",
-            borderColor: "#bfdbfe",
+            background: "#f0f9ff",
+            borderColor: "#bae6fd",
             padding: 14,
           }}
         >
@@ -2353,7 +2463,7 @@ function ReportsNewPage() {
             </strong>
             <span style={{ fontSize: 12, color: "#0369a1", fontWeight: 700 }}>
               {topHallChoice === "all"
-                ? "المعروض: كل الصالات"
+                ? `المعروض: كل الصالات (${totalAllHallItems} بند)`
                 : `الصالة المختارة: ${topHallChoice}`}
             </span>
           </div>
@@ -2369,11 +2479,25 @@ function ReportsNewPage() {
                 borderColor: topHallChoice === "all" ? "#0284c7" : "#cbd5e1",
               }}
             >
-              كل الصالات
+              <span>كل الصالات</span>
+              <span
+                style={{
+                  padding: "1px 7px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background:
+                    topHallChoice === "all"
+                      ? "rgba(255,255,255,0.22)"
+                      : "#e2e8f0",
+                }}
+              >
+                {totalAllHallItems}
+              </span>
             </button>
 
             {HALLS.map((h) => {
               const active = topHallChoice === h;
+              const cnt = countItemsInHall(h);
               return (
                 <button
                   key={h}
@@ -2386,7 +2510,17 @@ function ReportsNewPage() {
                     borderColor: active ? "#0284c7" : "#cbd5e1",
                   }}
                 >
-                  تقارير {h}
+                  <span>{h}</span>
+                  <span
+                    style={{
+                      padding: "1px 7px",
+                      borderRadius: 999,
+                      fontSize: 11,
+                      background: active ? "rgba(255,255,255,0.22)" : "#e2e8f0",
+                    }}
+                  >
+                    {cnt}
+                  </span>
                 </button>
               );
             })}
@@ -2416,7 +2550,6 @@ function ReportsNewPage() {
           <HallInspectorEntriesCard
             reports={savedReports}
             selectedHall={topHallChoice}
-            onSelectHall={handleSelectTopHall}
           />
           <AnalyticsAndHallsDashboard
             reports={savedReports}
@@ -2447,7 +2580,7 @@ function ReportsNewPage() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <ClipboardList size={19} />
+              <ClipboardList size={19} color="#0284c7" />
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
                 {editingReportId ? "تعديل تقرير الفحص والتوالف" : "تسجيل تقرير فحص وتوالف"}
               </h2>
