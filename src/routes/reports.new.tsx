@@ -28,6 +28,9 @@ import { pageMeta } from "@/lib/page-meta";
 const REPORTS_KEY = "chloride_qms_reports_v2";
 const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
 
+const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
+const QA_LOGO_SRC = "/qalogo.jpg";
+
 const SESSION_KEYS = [
   "chloride_qms_main_session_v1",
   "chloride_qms_session_v8",
@@ -281,14 +284,154 @@ const primaryBtnStyle: CSSProperties = {
   gap: 6,
   padding: "10px 16px",
   borderRadius: 10,
-  border: "1px solid #0f172a",
-  background: "#0f172a",
+  border: "1px solid #1b225c",
+  background: "#1b225c",
   color: "#ffffff",
   fontSize: 13,
   fontWeight: 700,
   cursor: "pointer",
   whiteSpace: "nowrap",
 };
+
+function BrandHeaderBar({
+  user,
+  isManager,
+  isSupervisor,
+  onLogout,
+}: {
+  user: ActiveUser;
+  isManager: boolean;
+  isSupervisor: boolean;
+  onLogout: () => void;
+}) {
+  const [chlorideOk, setChlorideOk] = useState(true);
+  const [qaOk, setQaOk] = useState(true);
+
+  return (
+    <section
+      style={{
+        ...cardStyle,
+        background: "linear-gradient(135deg, #0b1338 0%, #16235c 100%)",
+        color: "#ffffff",
+        borderColor: "#1b225c",
+        padding: 0,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          height: 5,
+          width: "100%",
+          background:
+            "linear-gradient(90deg, #1b225c 0%, #0284c7 50%, #16a34a 100%)",
+        }}
+      />
+
+      <div
+        style={{
+          padding: "16px 18px",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
+        }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              background: "#ffffff",
+              padding: "6px 12px",
+              borderRadius: 12,
+              boxShadow: "0 4px 12px rgba(0,0,0,0.18)",
+            }}
+          >
+            {chlorideOk ? (
+              <img
+                src={CHLORIDE_LOGO_SRC}
+                alt="CHLORIDE"
+                onError={() => setChlorideOk(false)}
+                style={{
+                  height: 32,
+                  width: "auto",
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+            ) : (
+              <span
+                style={{
+                  fontWeight: 900,
+                  fontSize: 13,
+                  color: "#1b225c",
+                  letterSpacing: 0.5,
+                }}
+              >
+                CHLORIDE
+              </span>
+            )}
+
+            <span style={{ width: 1, height: 24, background: "#cbd5e1" }} />
+
+            {qaOk ? (
+              <img
+                src={QA_LOGO_SRC}
+                alt="QA"
+                onError={() => setQaOk(false)}
+                style={{
+                  height: 32,
+                  width: "auto",
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+            ) : (
+              <span
+                style={{
+                  fontWeight: 900,
+                  fontSize: 13,
+                  color: "#16a34a",
+                }}
+              >
+                QA
+              </span>
+            )}
+          </div>
+
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>
+              {buildWelcomeMessage(user)}
+            </div>
+            <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 4 }}>
+              {isManager
+                ? "صلاحية المدير: عرض ومتابعة تقارير الصالات والداشبورد"
+                : isSupervisor
+                ? "صلاحية المشرف: متابعة الصالات، إدارة التمام، وإضافة/تعديل التقارير"
+                : "صلاحية المفتش: تسجيل وتعديل تقارير الفحص والتوالف الخاصة بك"}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          style={{
+            ...secondaryBtnStyle,
+            background: "rgba(255, 255, 255, 0.1)",
+            color: "#ffffff",
+            borderColor: "rgba(255, 255, 255, 0.25)",
+          }}
+        >
+          <LogOut size={15} />
+          <span>خروج</span>
+        </button>
+      </div>
+    </section>
+  );
+}
 
 function resolveSessionUser(): ActiveUser {
   const fallback: ActiveUser = {
@@ -683,7 +826,6 @@ function HallInspectorEntriesCard({
         </div>
       </div>
 
-      {/* بحث سريع بالاسم أو الطراز أو العيب */}
       <div style={{ position: "relative", marginBottom: 14 }}>
         <Search
           size={15}
@@ -1077,7 +1219,7 @@ function WeeklyAttendanceTable({
               }}
             >
               <thead>
-                <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                <tr style={{ background: "#1b225c", color: "#ffffff" }}>
                   <th
                     rowSpan={2}
                     style={{
@@ -1087,7 +1229,7 @@ function WeeklyAttendanceTable({
                       minWidth: 170,
                       position: "sticky",
                       right: 0,
-                      background: "#0f172a",
+                      background: "#1b225c",
                       zIndex: 2,
                     }}
                   >
@@ -1118,7 +1260,7 @@ function WeeklyAttendanceTable({
                     ملخص الأسبوع
                   </th>
                 </tr>
-                <tr style={{ background: "#1e293b", color: "#f8fafc" }}>
+                <tr style={{ background: "#26307a", color: "#f8fafc" }}>
                   {WEEK_DAYS.map((day) =>
                     SHIFTS.map((shift) => (
                       <th
@@ -1228,7 +1370,7 @@ function WeeklyAttendanceTable({
                           <strong>{sum.leaveShifts}</strong>
                         </div>
                         {sum.doubleDays > 0 ? (
-                          <div style={{ color: "#0f766e", fontWeight: 800 }}>
+                          <div style={{ color: "#15803d", fontWeight: 800 }}>
                             مطبّق: {sum.doubleDays} يوم
                           </div>
                         ) : null}
@@ -1371,7 +1513,7 @@ function WeeklyAttendanceTable({
                             {sum.leaveShifts}
                           </span>
                           {sum.doubleDays > 0 ? (
-                            <span style={{ color: "#0f766e", marginRight: 8 }}>
+                            <span style={{ color: "#15803d", marginRight: 8 }}>
                               | مطبّق: {sum.doubleDays} يوم
                             </span>
                           ) : null}
@@ -1495,7 +1637,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
                   {m.username}
                 </span>{" "}
                 ({" "}
-                <span dir="ltr" style={{ color: "#0f766e", fontWeight: 700 }}>
+                <span dir="ltr" style={{ color: "#15803d", fontWeight: 700 }}>
                   {m.email}
                 </span>
                 )
@@ -1528,7 +1670,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
                     {s.username}
                   </span>{" "}
                   |{" "}
-                  <span dir="ltr" style={{ color: "#0f766e", fontWeight: 700 }}>
+                  <span dir="ltr" style={{ color: "#15803d", fontWeight: 700 }}>
                     {s.email}
                   </span>
                 </span>
@@ -1563,7 +1705,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
                   <div dir="ltr" style={{ color: "#0284c7", fontWeight: 700 }}>
                     {insp.username}
                   </div>
-                  <div dir="ltr" style={{ color: "#0f766e", fontSize: 11 }}>
+                  <div dir="ltr" style={{ color: "#15803d", fontSize: 11 }}>
                     {insp.email}
                   </div>
                 </div>
@@ -1770,7 +1912,6 @@ function AnalyticsAndHallsDashboard({
         </div>
       </div>
 
-      {/* شريط حالة ذكي */}
       {totalCriticalAll > 0 || (latestDay && latestDay.isIncreased) ? (
         <div
           style={{
@@ -1836,19 +1977,19 @@ function AnalyticsAndHallsDashboard({
             {overallScrapRate}
           </div>
         </div>
-        <div style={{ ...kpiCardStyle, borderRight: "4px solid #059669" }}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #16a34a" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             الإنتاج السليم
           </div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: "#059669", marginTop: 4 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: "#15803d", marginTop: 4 }}>
             {totalGoodAll}
           </div>
         </div>
-        <div style={{ ...kpiCardStyle, borderRight: "4px solid #0f172a" }}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #1b225c" }}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
             العيوب الحرجة
           </div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: "#0f172a", marginTop: 4 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: "#1b225c", marginTop: 4 }}>
             {totalCriticalAll}
           </div>
         </div>
@@ -2382,63 +2523,13 @@ function ReportsNewPage() {
         boxSizing: "border-box",
       }}
     >
-      {/* هيدر كلورايد + الترحيب + زر الخروج */}
-      <section
-        style={{
-          ...cardStyle,
-          background: "#071327",
-          color: "#ffffff",
-          borderColor: "#071327",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-        }}
-      >
-        <div>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <span
-              style={{
-                padding: "3px 9px",
-                borderRadius: 999,
-                background: "#0284c7",
-                color: "#ffffff",
-                fontSize: 11,
-                fontWeight: 800,
-              }}
-            >
-              CHLORIDE QMS
-            </span>
-            <span style={{ fontSize: 17, fontWeight: 800 }}>
-              {buildWelcomeMessage(currentUser)}
-            </span>
-          </div>
-          <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 5 }}>
-            {isManager
-              ? "صلاحية المدير: عرض ومتابعة تقارير الصالات والداشبورد"
-              : isSupervisor
-              ? "صلاحية المشرف: متابعة الصالات، إدارة التمام، وإضافة/تعديل التقارير"
-              : "صلاحية المفتش: تسجيل وتعديل تقارير الفحص والتوالف الخاصة بك"}
-          </div>
-        </div>
+      <BrandHeaderBar
+        user={currentUser}
+        isManager={isManager}
+        isSupervisor={isSupervisor}
+        onLogout={handleLogoutToLogin}
+      />
 
-        <button
-          type="button"
-          onClick={handleLogoutToLogin}
-          style={{
-            ...secondaryBtnStyle,
-            background: "#1e293b",
-            color: "#ffffff",
-            borderColor: "#475569",
-          }}
-        >
-          <LogOut size={15} />
-          <span>خروج</span>
-        </button>
-      </section>
-
-      {/* شريط اختيارات تقارير كل صالة على حدة مع عداد البنود */}
       {isManager || isSupervisor ? (
         <section
           style={{
@@ -2458,7 +2549,7 @@ function ReportsNewPage() {
               marginBottom: 10,
             }}
           >
-            <strong style={{ fontSize: 14, color: "#0f172a" }}>
+            <strong style={{ fontSize: 14, color: "#1b225c" }}>
               تقارير الصالات — اختر الصالة لعرض ما نزّله المفتشون:
             </strong>
             <span style={{ fontSize: 12, color: "#0369a1", fontWeight: 700 }}>
@@ -2474,9 +2565,9 @@ function ReportsNewPage() {
               onClick={() => handleSelectTopHall("all")}
               style={{
                 ...secondaryBtnStyle,
-                background: topHallChoice === "all" ? "#0284c7" : "#ffffff",
+                background: topHallChoice === "all" ? "#1b225c" : "#ffffff",
                 color: topHallChoice === "all" ? "#ffffff" : "#0f172a",
-                borderColor: topHallChoice === "all" ? "#0284c7" : "#cbd5e1",
+                borderColor: topHallChoice === "all" ? "#1b225c" : "#cbd5e1",
               }}
             >
               <span>كل الصالات</span>
@@ -2505,9 +2596,9 @@ function ReportsNewPage() {
                   onClick={() => handleSelectTopHall(h)}
                   style={{
                     ...secondaryBtnStyle,
-                    background: active ? "#0284c7" : "#ffffff",
+                    background: active ? "#1b225c" : "#ffffff",
                     color: active ? "#ffffff" : "#0f172a",
-                    borderColor: active ? "#0284c7" : "#cbd5e1",
+                    borderColor: active ? "#1b225c" : "#cbd5e1",
                   }}
                 >
                   <span>{h}</span>
