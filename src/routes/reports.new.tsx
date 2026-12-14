@@ -16,6 +16,7 @@ import {
   Edit3,
   Check,
   X,
+  Users,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -67,37 +68,81 @@ const HALLS: HallName[] = [
   "قسم التغليف",
 ];
 
-type InspectorDirectoryEntry = {
-  sap: string;
+type QualityTeamMember = {
   name: string;
-  department: string;
+  title: string;
+  role: RoleType;
   email: string;
+  sap?: string;
+  department?: string;
 };
 
-const INSPECTOR_DIRECTORY: InspectorDirectoryEntry[] = [
-  { sap: "179", name: "رجب علي فاضل", department: "التصنيع", email: "ragab.fadel.179@chloride-qms.local" },
-  { sap: "1463", name: "أحمد سالم", department: "التصنيع", email: "ahmed.salem.1463@chloride-qms.local" },
-  { sap: "125", name: "سامي ندا", department: "التصنيع", email: "samy.nada.125@chloride-qms.local" },
-  { sap: "32", name: "ياسر سيد", department: "تجميع", email: "yasser.sayed.32@chloride-qms.local" },
-  { sap: "1318", name: "محمد سعيد الشنتوري", department: "تجميع", email: "mohamed.shantoury.1318@chloride-qms.local" },
-  { sap: "1289", name: "عبد العزيز ممدوح", department: "تجميع", email: "abdelaziz.mamdouh.1289@chloride-qms.local" },
-  { sap: "1277", name: "أحمد بلال عبد الجليل", department: "تجميع", email: "ahmed.belal.1277@chloride-qms.local" },
-  { sap: "103", name: "محمد طه", department: "تجميع", email: "mohamed.taha.103@chloride-qms.local" },
-  { sap: "210", name: "مصطفى إسماعيل", department: "تجميع", email: "mostafa.ismail.210@chloride-qms.local" },
-  { sap: "237", name: "أيمن فاروق", department: "تجميع", email: "ayman.farouk.237@chloride-qms.local" },
-  { sap: "105", name: "وجيه موسى", department: "الشحن", email: "wagih.moussa.105@chloride-qms.local" },
-  { sap: "1311", name: "محمود محمد العطفي", department: "الشحن", email: "mahmoud.alatfy.1311@chloride-qms.local" },
-  { sap: "117", name: "طارق أحمد", department: "الشحن", email: "tarek.ahmed.117@chloride-qms.local" },
-  { sap: "1319", name: "يوسف سيد", department: "الشحن", email: "youssef.sayed.1319@chloride-qms.local" },
-  { sap: "81", name: "سعيد عبد النبي", department: "الشحن", email: "saeed.abdelnaby.81@chloride-qms.local" },
-  { sap: "300", name: "هاني بدري", department: "الشحن", email: "hany.badry.300@chloride-qms.local" },
-  { sap: "1290", name: "محمود أحمد زهران", department: "التغليف والطباعة", email: "mahmoud.zahran.1290@chloride-qms.local" },
-  { sap: "148", name: "محمد الشافعي", department: "التغليف والطباعة", email: "mohamed.elshafei.148@chloride-qms.local" },
-  { sap: "272", name: "محمد علي", department: "التغليف والطباعة", email: "mohamed.ali.272@chloride-qms.local" },
-  { sap: "62", name: "ماجد شاهين", department: "التغليف والطباعة", email: "maged.shaheen.62@chloride-qms.local" },
-  { sap: "1226", name: "محمد فوزي", department: "خامات", email: "mohamed.fawzy.1226@chloride-qms.local" },
-  { sap: "98", name: "أيمن عبد الحفيظ", department: "مخزون الجاهز", email: "ayman.abdelhafeez.98@chloride-qms.local" },
-  { sap: "158", name: "محمد إسماعيل", department: "مخزون الجاهز", email: "mohamed.ismail.158@chloride-qms.local" },
+const QUALITY_MANAGERS: QualityTeamMember[] = [
+  {
+    name: "محمد رمضان",
+    title: "مدير الجودة",
+    role: "manager",
+    email: "mohamed.ramadan@chloride-qms.local",
+  },
+];
+
+const QUALITY_SUPERVISORS: QualityTeamMember[] = [
+  {
+    name: "عبدالرحمن بسيوني",
+    title: "مشرف عام الجودة",
+    role: "supervisor",
+    email: "abdelrahman.basyouni@chloride-qms.local",
+  },
+  {
+    name: "محمد حاتم",
+    title: "مشرف الجودة",
+    role: "supervisor",
+    email: "mohamed.hatem@chloride-qms.local",
+  },
+  {
+    name: "أحمد عابدين",
+    title: "مشرف الجودة",
+    role: "supervisor",
+    email: "ahmed.abdeen@chloride-qms.local",
+  },
+  {
+    name: "إبراهيم سامي",
+    title: "مشرف الجودة",
+    role: "supervisor",
+    email: "ibrahim.samy@chloride-qms.local",
+  },
+];
+
+const INSPECTOR_DIRECTORY: QualityTeamMember[] = [
+  { sap: "179", name: "رجب علي فاضل", title: "مفتش الجودة", department: "التصنيع", role: "inspector", email: "ragab.fadel.179@chloride-qms.local" },
+  { sap: "1463", name: "أحمد سالم", title: "مفتش الجودة", department: "التصنيع", role: "inspector", email: "ahmed.salem.1463@chloride-qms.local" },
+  { sap: "125", name: "سامي ندا", title: "مفتش الجودة", department: "التصنيع", role: "inspector", email: "samy.nada.125@chloride-qms.local" },
+  { sap: "32", name: "ياسر سيد", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "yasser.sayed.32@chloride-qms.local" },
+  { sap: "1318", name: "محمد سعيد الشنتوري", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "mohamed.shantoury.1318@chloride-qms.local" },
+  { sap: "1289", name: "عبد العزيز ممدوح", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "abdelaziz.mamdouh.1289@chloride-qms.local" },
+  { sap: "1277", name: "أحمد بلال عبد الجليل", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "ahmed.belal.1277@chloride-qms.local" },
+  { sap: "103", name: "محمد طه", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "mohamed.taha.103@chloride-qms.local" },
+  { sap: "210", name: "مصطفى إسماعيل", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "mostafa.ismail.210@chloride-qms.local" },
+  { sap: "237", name: "أيمن فاروق", title: "مفتش الجودة", department: "تجميع", role: "inspector", email: "ayman.farouk.237@chloride-qms.local" },
+  { sap: "105", name: "وجيه موسى", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "wagih.moussa.105@chloride-qms.local" },
+  { sap: "1311", name: "محمود محمد العطفي", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "mahmoud.alatfy.1311@chloride-qms.local" },
+  { sap: "117", name: "طارق أحمد", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "tarek.ahmed.117@chloride-qms.local" },
+  { sap: "1319", name: "يوسف سيد", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "youssef.sayed.1319@chloride-qms.local" },
+  { sap: "81", name: "سعيد عبد النبي", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "saeed.abdelnaby.81@chloride-qms.local" },
+  { sap: "300", name: "هاني بدري", title: "مفتش الجودة", department: "الشحن", role: "inspector", email: "hany.badry.300@chloride-qms.local" },
+  { sap: "1290", name: "محمود أحمد زهران", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector", email: "mahmoud.zahran.1290@chloride-qms.local" },
+  { sap: "148", name: "محمد الشافعي", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector", email: "mohamed.elshafei.148@chloride-qms.local" },
+  { sap: "272", name: "محمد علي", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector", email: "mohamed.ali.272@chloride-qms.local" },
+  { sap: "62", name: "ماجد شاهين", title: "مفتش الجودة", department: "التغليف والطباعة", role: "inspector", email: "maged.shaheen.62@chloride-qms.local" },
+  { sap: "1226", name: "محمد فوزي", title: "مفتش الجودة", department: "خامات", role: "inspector", email: "mohamed.fawzy.1226@chloride-qms.local" },
+  { sap: "98", name: "أيمن عبد الحفيظ", title: "مفتش الجودة", department: "مخزون الجاهز", role: "inspector", email: "ayman.abdelhafeez.98@chloride-qms.local" },
+  { sap: "158", name: "محمد إسماعيل", title: "مفتش الجودة", department: "مخزون الجاهز", role: "inspector", email: "mohamed.ismail.158@chloride-qms.local" },
+];
+
+const ALL_QUALITY_MEMBERS: QualityTeamMember[] = [
+  ...QUALITY_MANAGERS,
+  ...QUALITY_SUPERVISORS,
+  ...INSPECTOR_DIRECTORY,
 ];
 
 type InspectionItem = {
@@ -254,7 +299,7 @@ function formatScrapRate(scrap: number, baseVolume: number): string {
 }
 
 function findInspectorEmail(name: string): string {
-  const found = INSPECTOR_DIRECTORY.find(
+  const found = ALL_QUALITY_MEMBERS.find(
     (item) => item.name.trim() === name.trim()
   );
   if (found) return found.email;
@@ -662,7 +707,146 @@ function HallFields({
 }
 
 // ============================================================================
-// قسم الحضور والغياب والإجازة والإضافي + إيميل كل مفتش
+// دليل فريق الجودة (المدير، المشرف العام، المشرفون، المفتشون) للمشرف والمدير
+// ============================================================================
+function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
+  if (role !== "manager" && role !== "supervisor") {
+    return null;
+  }
+
+  return (
+    <section style={cardStyle}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: 14,
+          paddingBottom: 10,
+          borderBottom: "1px solid #f1f5f9",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Users size={19} />
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
+            فريق الجودة وإيميلات الأعضاء
+          </h2>
+        </div>
+        <span style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+          إجمالي الأعضاء: {ALL_QUALITY_MEMBERS.length}
+        </span>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div
+          style={{
+            border: "1px solid #e2e8f0",
+            borderRadius: 12,
+            padding: 12,
+            background: "#f8fafc",
+          }}
+        >
+          <strong style={{ fontSize: 13, color: "#0f172a" }}>مدير الجودة:</strong>
+          <div style={{ marginTop: 6, fontSize: 12, color: "#334155" }}>
+            {QUALITY_MANAGERS.map((m) => (
+              <div key={m.email}>
+                <strong>{m.name}</strong> ({m.title}) —{" "}
+                <span style={{ color: "#0284c7", fontWeight: 700 }}>{m.email}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            border: "1px solid #e2e8f0",
+            borderRadius: 12,
+            padding: 12,
+            background: "#f8fafc",
+          }}
+        >
+          <strong style={{ fontSize: 13, color: "#0f172a" }}>
+            المشرف العام ومشرفو الجودة:
+          </strong>
+          <div
+            style={{
+              marginTop: 6,
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 10,
+              fontSize: 12,
+              color: "#334155",
+            }}
+          >
+            {QUALITY_SUPERVISORS.map((s) => (
+              <div
+                key={s.email}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 8,
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>{s.name}</strong> ({s.title}) —{" "}
+                <span style={{ color: "#0284c7", fontWeight: 700 }}>{s.email}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            border: "1px solid #e2e8f0",
+            borderRadius: 12,
+            padding: 12,
+            background: "#f8fafc",
+          }}
+        >
+          <strong style={{ fontSize: 13, color: "#0f172a" }}>
+            مفتشو الجودة ({INSPECTOR_DIRECTORY.length}):
+          </strong>
+          <div
+            style={{
+              marginTop: 8,
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              fontSize: 12,
+              color: "#334155",
+            }}
+          >
+            {INSPECTOR_DIRECTORY.map((insp) => (
+              <div
+                key={insp.email}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 8,
+                  padding: "6px 10px",
+                  flex: "1 1 260px",
+                  minWidth: 0,
+                  boxSizing: "border-box",
+                }}
+              >
+                <strong>{insp.name}</strong>{" "}
+                <span style={{ color: "#64748b" }}>
+                  ({insp.department} - SAP {insp.sap})
+                </span>
+                <div style={{ color: "#0284c7", fontWeight: 700 }}>{insp.email}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ============================================================================
+// قسم الحضور والغياب والإجازة والإضافي + العداد التراكمي وتفاصيل الأيام
 // ============================================================================
 function InspectorAttendanceSection({
   role,
@@ -910,7 +1094,6 @@ function InspectorAttendanceSection({
         </span>
       </div>
 
-      {/* ملخص إجمالي */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
         <div style={kpiCardStyle}>
           <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
@@ -957,7 +1140,6 @@ function InspectorAttendanceSection({
         </div>
       </div>
 
-      {/* العداد التراكمي + تفاصيل الأيام لكل مفتش */}
       <div
         style={{
           border: "1px solid #e2e8f0",
@@ -1054,7 +1236,6 @@ function InspectorAttendanceSection({
         )}
       </div>
 
-      {/* نموذج الإضافة للمشرف فقط */}
       {canEdit ? (
         <form
           onSubmit={handleAddRecord}
@@ -1213,7 +1394,6 @@ function InspectorAttendanceSection({
         </form>
       ) : null}
 
-      {/* سجل الحركات للتعديل والحذف للمشرف */}
       {records.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
           لا توجد سجلات حضور أو غياب أو إجازة أو إضافي مسجلة حتى الآن.
@@ -2234,12 +2414,20 @@ function NewReport() {
     });
   }
 
+  const matchedMember = ALL_QUALITY_MEMBERS.find(
+    (m) =>
+      (session?.email &&
+        m.email.toLowerCase() === session.email.trim().toLowerCase()) ||
+      (session?.name && m.name.trim() === session.name.trim())
+  );
+
   const roleLabel =
-    currentRole === "manager"
-      ? "مدير"
+    matchedMember?.title ||
+    (currentRole === "manager"
+      ? "مدير الجودة"
       : currentRole === "supervisor"
-      ? "مشرف"
-      : "مفتش";
+      ? "مشرف الجودة"
+      : "مفتش الجودة");
 
   return (
     <div
@@ -2359,6 +2547,8 @@ function NewReport() {
         records={attendanceRecords}
         onChangeRecords={setAttendanceRecords}
       />
+
+      <QualityTeamDirectoryCard role={currentRole} />
 
       {canManageCatalog && showCatalogManager ? (
         <section style={cardStyle}>
