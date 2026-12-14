@@ -15,17 +15,48 @@ import { AppShell } from "../components/qms/shell";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 const SESSION_KEY = "chloride_qms_session_v1";
+const USERS_KEY = "chloride_qms_users_v1";
 
-// غيّر أو أضف حسابات الموظفين هنا (كود الموظف: كلمة المرور والاسم)
-const DEMO_USERS: Record<string, { password: string; name: string; role: string }> = {
-  admin: { password: "1234", name: "مشرف الجودة", role: "مدير النظام" },
-};
-
-type SessionUser = {
-  username: string;
+type StoredUser = {
+  email: string;
+  password: string;
   name: string;
   role: string;
 };
+
+type SessionUser = {
+  email: string;
+  name: string;
+  role: string;
+};
+
+const DEFAULT_USERS: Record<string, StoredUser> = {
+  admin: {
+    email: "admin",
+    password: "1234",
+    name: "مشرف الجودة",
+    role: "مدير النظام",
+  },
+};
+
+function loadUsers(): Record<string, StoredUser> {
+  try {
+    const raw = localStorage.getItem(USERS_KEY);
+    if (!raw) return DEFAULT_USERS;
+    const parsed = JSON.parse(raw) as Record<string, StoredUser>;
+    return { ...DEFAULT_USERS, ...parsed };
+  } catch {
+    return DEFAULT_USERS;
+  }
+}
+
+function saveUsers(users: Record<string, StoredUser>) {
+  try {
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  } catch {
+    // تجاهل أي خطأ في التخزين المحلي
+  }
+}
 
 function NotFoundComponent() {
   return (
@@ -108,23 +139,88 @@ function SplashScreen() {
 }
 
 function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
-  const [username, setUsername] = useState("");
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [users, setUsers] = useState<Record<string, StoredUser>>(() => loadUsers());
+
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("فني جودة");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  function handleSubmit(e: FormEvent) {
+  function switchMode(nextMode: "login" | "register") {
+    setMode(nextMode);
+    setError("");
+    setSuccessMsg("");
+  }
+
+  function handleLoginSubmit(e: FormEvent) {
     e.preventDefault();
-    const key = username.trim().toLowerCase();
-    const record = DEMO_USERS[key];
+    const key = email.trim().toLowerCase();
+    const currentUsers = loadUsers();
+    setUsers(currentUsers);
+    const record = currentUsers[key];
 
     if (!record || record.password !== password) {
-      setError("كود الموظف أو كلمة المرور غير صحيحة");
+      setError("البريد الإلكتروني أو كلمة المرور غير صحيحة");
+      setSuccessMsg("");
       return;
     }
 
     setError("");
-    onLogin({ username: key, name: record.name, role: record.role });
+    onLogin({
+      email: record.email,
+      name: record.name,
+      role: record.role,
+    });
+  }
+
+  function handleRegisterSubmit(e: FormEvent) {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanRole = role.trim() || "مستخدم";
+
+    if (!cleanName) {
+      setError("من فضلك اكتب الاسم الكامل");
+      return;
+    }
+
+    if (!cleanEmail) {
+      setError("من فضلك اكتب البريد الإلكتروني");
+      return;
+    }
+
+    if (password.length < 4) {
+      setError("كلمة المرور يجب أن تكون 4 أحرف أو أرقام على الأقل");
+      return;
+    }
+
+    if (users[cleanEmail]) {
+      setError("هذا البريد الإلكتروني مسجّل بالفعل، جرّب تسجيل الدخول");
+      return;
+    }
+
+    const newUser: StoredUser = {
+      email: cleanEmail,
+      password,
+      name: cleanName,
+      role: cleanRole,
+    };
+
+    const updated = { ...users, [cleanEmail]: newUser };
+    setUsers(updated);
+    saveUsers(updated);
+
+    setError("");
+    setSuccessMsg("تم إنشاء الحساب بنجاح، جاري الدخول...");
+    onLogin({
+      email: newUser.email,
+      name: newUser.name,
+      role: newUser.role,
+    });
   }
 
   return (
@@ -142,25 +238,94 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
           </div>
           <h1 className="mt-4 text-xl font-bold text-slate-900">CHLORIDE QMS</h1>
           <p className="mt-1 text-xs text-slate-500">
-            تسجيل الدخول إلى نظام إدارة الجودة
+            {mode === "login"
+              ? "تسجيل الدخول إلى نظام إدارة الجودة"
+              : "إنشاء حساب جديد للوصول إلى النظام"}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => switchMode("login")}
+            className={`rounded-lg py-2 transition ${
+              mode === "login"
+                ? "bg-[#0f172a] text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            تسجيل دخول
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("register")}
+            className={`rounded-lg py-2 transition ${
+              mode === "register"
+                ? "bg-[#0f172a] text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            حساب جديد
+          </button>
+        </div>
+
+        <form
+          onSubmit={mode === "login" ? handleLoginSubmit : handleRegisterSubmit}
+          className="mt-5 space-y-4"
+        >
+          {mode === "register" ? (
+            <>
+              <div>
+                <label
+                  htmlFor="qms-name"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  الاسم الكامل
+                </label>
+                <input
+                  id="qms-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="مثال: محمد حاتم"
+                  required
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="qms-role"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  المسمى الوظيفي / القسم
+                </label>
+                <input
+                  id="qms-role"
+                  type="text"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  placeholder="مثال: مشرف جودة"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
+                />
+              </div>
+            </>
+          ) : null}
+
           <div>
             <label
-              htmlFor="qms-username"
+              htmlFor="qms-email"
               className="mb-1.5 block text-xs font-semibold text-slate-700"
             >
-              كود الموظف أو اسم المستخدم
+              البريد الإلكتروني
             </label>
             <input
-              id="qms-username"
+              id="qms-email"
               type="text"
               autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="مثال: admin"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@chloride.com"
               required
               className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#0f172a]"
             />
@@ -177,7 +342,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
               <input
                 id="qms-password"
                 type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -200,11 +365,17 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
             </p>
           ) : null}
 
+          {successMsg ? (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+              {successMsg}
+            </p>
+          ) : null}
+
           <button
             type="submit"
             className="w-full rounded-lg bg-[#0f172a] py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
           >
-            دخول
+            {mode === "login" ? "دخول" : "إنشاء الحساب والدخول"}
           </button>
         </form>
       </div>
