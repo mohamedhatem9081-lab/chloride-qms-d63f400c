@@ -67,6 +67,39 @@ const HALLS: HallName[] = [
   "قسم التغليف",
 ];
 
+type InspectorDirectoryEntry = {
+  sap: string;
+  name: string;
+  department: string;
+  email: string;
+};
+
+const INSPECTOR_DIRECTORY: InspectorDirectoryEntry[] = [
+  { sap: "179", name: "رجب علي فاضل", department: "التصنيع", email: "ragab.fadel.179@chloride-qms.local" },
+  { sap: "1463", name: "أحمد سالم", department: "التصنيع", email: "ahmed.salem.1463@chloride-qms.local" },
+  { sap: "125", name: "سامي ندا", department: "التصنيع", email: "samy.nada.125@chloride-qms.local" },
+  { sap: "32", name: "ياسر سيد", department: "تجميع", email: "yasser.sayed.32@chloride-qms.local" },
+  { sap: "1318", name: "محمد سعيد الشنتوري", department: "تجميع", email: "mohamed.shantoury.1318@chloride-qms.local" },
+  { sap: "1289", name: "عبد العزيز ممدوح", department: "تجميع", email: "abdelaziz.mamdouh.1289@chloride-qms.local" },
+  { sap: "1277", name: "أحمد بلال عبد الجليل", department: "تجميع", email: "ahmed.belal.1277@chloride-qms.local" },
+  { sap: "103", name: "محمد طه", department: "تجميع", email: "mohamed.taha.103@chloride-qms.local" },
+  { sap: "210", name: "مصطفى إسماعيل", department: "تجميع", email: "mostafa.ismail.210@chloride-qms.local" },
+  { sap: "237", name: "أيمن فاروق", department: "تجميع", email: "ayman.farouk.237@chloride-qms.local" },
+  { sap: "105", name: "وجيه موسى", department: "الشحن", email: "wagih.moussa.105@chloride-qms.local" },
+  { sap: "1311", name: "محمود محمد العطفي", department: "الشحن", email: "mahmoud.alatfy.1311@chloride-qms.local" },
+  { sap: "117", name: "طارق أحمد", department: "الشحن", email: "tarek.ahmed.117@chloride-qms.local" },
+  { sap: "1319", name: "يوسف سيد", department: "الشحن", email: "youssef.sayed.1319@chloride-qms.local" },
+  { sap: "81", name: "سعيد عبد النبي", department: "الشحن", email: "saeed.abdelnaby.81@chloride-qms.local" },
+  { sap: "300", name: "هاني بدري", department: "الشحن", email: "hany.badry.300@chloride-qms.local" },
+  { sap: "1290", name: "محمود أحمد زهران", department: "التغليف والطباعة", email: "mahmoud.zahran.1290@chloride-qms.local" },
+  { sap: "148", name: "محمد الشافعي", department: "التغليف والطباعة", email: "mohamed.elshafei.148@chloride-qms.local" },
+  { sap: "272", name: "محمد علي", department: "التغليف والطباعة", email: "mohamed.ali.272@chloride-qms.local" },
+  { sap: "62", name: "ماجد شاهين", department: "التغليف والطباعة", email: "maged.shaheen.62@chloride-qms.local" },
+  { sap: "1226", name: "محمد فوزي", department: "خامات", email: "mohamed.fawzy.1226@chloride-qms.local" },
+  { sap: "98", name: "أيمن عبد الحفيظ", department: "مخزون الجاهز", email: "ayman.abdelhafeez.98@chloride-qms.local" },
+  { sap: "158", name: "محمد إسماعيل", department: "مخزون الجاهز", email: "mohamed.ismail.158@chloride-qms.local" },
+];
+
 type InspectionItem = {
   id: string;
   hall: HallName;
@@ -100,6 +133,7 @@ type SavedReport = {
 type AttendanceRecord = {
   id: string;
   inspectorName: string;
+  inspectorEmail: string;
   hall: HallName;
   date: string;
   shift: string;
@@ -217,6 +251,19 @@ function formatScrapRate(scrap: number, baseVolume: number): string {
   if (scrap <= 0 || baseVolume <= 0) return "0.0%";
   const rate = (scrap / (scrap + baseVolume)) * 100;
   return `${rate.toFixed(1)}%`;
+}
+
+function findInspectorEmail(name: string): string {
+  const found = INSPECTOR_DIRECTORY.find(
+    (item) => item.name.trim() === name.trim()
+  );
+  if (found) return found.email;
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ".")
+    .replace(/[^\w.]/g, "");
+  return slug ? `${slug}@chloride-qms.local` : "inspector@chloride-qms.local";
 }
 
 function exportRowsToCsv(rows: FlattenedRow[]) {
@@ -358,7 +405,11 @@ function loadAttendanceRecords(): AttendanceRecord[] {
     const raw = localStorage.getItem(ATTENDANCE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((r: AttendanceRecord) => ({
+      ...r,
+      inspectorEmail: r.inspectorEmail || findInspectorEmail(r.inspectorName || ""),
+    }));
   } catch {
     return [];
   }
@@ -611,7 +662,7 @@ function HallFields({
 }
 
 // ============================================================================
-// قسم الحضور والإجازات والإضافي المتراكم + تفاصيل الأيام لكل مفتش
+// قسم الحضور والغياب والإجازة والإضافي + إيميل كل مفتش
 // ============================================================================
 function InspectorAttendanceSection({
   role,
@@ -633,7 +684,15 @@ function InspectorAttendanceSection({
   const canEdit = role === "supervisor";
   const isReadOnly = role === "manager";
 
-  const [inspectorName, setInspectorName] = useState("");
+  const [selectedDirectoryName, setSelectedDirectoryName] = useState(
+    INSPECTOR_DIRECTORY[0]?.name || ""
+  );
+  const [inspectorName, setInspectorName] = useState(
+    INSPECTOR_DIRECTORY[0]?.name || ""
+  );
+  const [inspectorEmail, setInspectorEmail] = useState(
+    INSPECTOR_DIRECTORY[0]?.email || ""
+  );
   const [hall, setHall] = useState<HallName>(defaultHall);
   const [date, setDate] = useState(defaultDate);
   const [shift, setShift] = useState(defaultShift || "الوردية الأولى");
@@ -661,15 +720,27 @@ function InspectorAttendanceSection({
     return null;
   }
 
+  function handleDirectorySelect(nextName: string) {
+    setSelectedDirectoryName(nextName);
+    if (!nextName) return;
+    const match = INSPECTOR_DIRECTORY.find((i) => i.name === nextName);
+    if (match) {
+      setInspectorName(match.name);
+      setInspectorEmail(match.email);
+    }
+  }
+
   function handleAddRecord(e: FormEvent) {
     e.preventDefault();
     if (!canEdit) return;
     const cleanName = inspectorName.trim();
     if (!cleanName) return;
+    const cleanEmail = inspectorEmail.trim() || findInspectorEmail(cleanName);
 
     const newRecord: AttendanceRecord = {
       id: `ATT-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       inspectorName: cleanName,
+      inspectorEmail: cleanEmail,
       hall,
       date: date || defaultDate,
       shift: shift || "الوردية الأولى",
@@ -688,7 +759,6 @@ function InspectorAttendanceSection({
     onChangeRecords(next);
     saveAttendanceRecords(next);
 
-    setInspectorName("");
     setLeaveType("");
     setOvertimeHours("0");
     setNotes("");
@@ -697,7 +767,10 @@ function InspectorAttendanceSection({
   function startEdit(rec: AttendanceRecord) {
     if (!canEdit) return;
     setEditingId(rec.id);
-    setEditDraft({ ...rec });
+    setEditDraft({
+      ...rec,
+      inspectorEmail: rec.inspectorEmail || findInspectorEmail(rec.inspectorName),
+    });
   }
 
   function cancelEdit() {
@@ -709,10 +782,13 @@ function InspectorAttendanceSection({
     if (!canEdit || !editDraft) return;
     const cleanName = editDraft.inspectorName.trim();
     if (!cleanName) return;
+    const cleanEmail =
+      editDraft.inspectorEmail.trim() || findInspectorEmail(cleanName);
 
     const updated: AttendanceRecord = {
       ...editDraft,
       inspectorName: cleanName,
+      inspectorEmail: cleanEmail,
       overtimeHours: editDraft.overtimeHours.trim() || "0",
       updatedBy: actorName || "مشرف",
       updatedAt: new Date().toISOString(),
@@ -736,6 +812,7 @@ function InspectorAttendanceSection({
     string,
     {
       inspectorName: string;
+      inspectorEmail: string;
       presentDays: number;
       leaveDays: number;
       absentDays: number;
@@ -753,6 +830,7 @@ function InspectorAttendanceSection({
     const otHrs = parseNum(r.overtimeHours);
     const current = perInspectorMap.get(key) || {
       inspectorName: key,
+      inspectorEmail: r.inspectorEmail || findInspectorEmail(key),
       presentDays: 0,
       leaveDays: 0,
       absentDays: 0,
@@ -769,6 +847,7 @@ function InspectorAttendanceSection({
     if (r.status === "مأمورية") current.missionDays += 1;
     if (otHrs > 0) current.overtimeDays += 1;
     current.overtimeHours += otHrs;
+    current.inspectorEmail = r.inspectorEmail || current.inspectorEmail;
     current.lastHall = r.hall;
     current.dayEntries.push(r);
 
@@ -826,7 +905,7 @@ function InspectorAttendanceSection({
           }}
         >
           {canEdit
-            ? "صلاحية المشرف: إضافة وتعديل الحضور والإجازات والإضافي"
+            ? "صلاحية المشرف: إضافة وتعديل الحضور والغياب والإجازة والإضافي"
             : "عرض المدير: متابعة العداد وتفاصيل الأيام فقط (بدون تعديل)"}
         </span>
       </div>
@@ -894,7 +973,7 @@ function InspectorAttendanceSection({
 
         {inspectorCounters.length === 0 ? (
           <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
-            لا توجد بيانات متراكمة بعد. أول ما تسجل حضور أو إجازة أو إضافي لمفتش هيظهر عداده وتفاصيل أيامه هنا.
+            لا توجد بيانات متراكمة بعد. أول ما تسجل حضور أو غياب أو إجازة أو إضافي لمفتش هيظهر عداده وتفاصيل أيامه هنا.
           </p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -925,6 +1004,9 @@ function InspectorAttendanceSection({
                 >
                   <div>
                     <strong style={{ fontSize: 14 }}>{c.inspectorName}</strong>
+                    <span style={{ color: "#0284c7", marginRight: 8, fontWeight: 700 }}>
+                      {c.inspectorEmail}
+                    </span>
                     <span style={{ color: "#64748b", marginRight: 8 }}>
                       ({c.lastHall} — {c.sortedDays.length} يوم مسجل)
                     </span>
@@ -943,7 +1025,6 @@ function InspectorAttendanceSection({
                   </div>
                 </div>
 
-                {/* تفاصيل الأيام الخاصة بهذا المفتش */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   {c.sortedDays.map((d) => {
                     const ot = parseNum(d.overtimeHours);
@@ -987,16 +1068,49 @@ function InspectorAttendanceSection({
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
             <label style={fieldBoxStyle}>
+              <span>اختيار سريع من المفتشين</span>
+              <select
+                value={selectedDirectoryName}
+                onChange={(e) => handleDirectorySelect(e.target.value)}
+                style={inputControlStyle}
+              >
+                <option value="">إدخال يدوي</option>
+                {INSPECTOR_DIRECTORY.map((insp) => (
+                  <option key={insp.sap} value={insp.name}>
+                    {insp.name} ({insp.department} - SAP {insp.sap})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={fieldBoxStyle}>
               <span>اسم المفتش</span>
               <input
                 type="text"
                 value={inspectorName}
-                onChange={(e) => setInspectorName(e.target.value)}
-                placeholder="مثال: محمود حسن"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInspectorName(val);
+                  setInspectorEmail(findInspectorEmail(val));
+                }}
+                placeholder="اسم المفتش"
                 style={inputControlStyle}
               />
             </label>
 
+            <label style={fieldBoxStyle}>
+              <span>إيميل المفتش</span>
+              <input
+                type="email"
+                value={inspectorEmail}
+                onChange={(e) => setInspectorEmail(e.target.value)}
+                placeholder="inspector@chloride-qms.local"
+                style={inputControlStyle}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
             <label style={fieldBoxStyle}>
               <span>الصالة</span>
               <select
@@ -1036,9 +1150,7 @@ function InspectorAttendanceSection({
                 ))}
               </select>
             </label>
-          </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
             <label style={fieldBoxStyle}>
               <span>الحالة</span>
               <select
@@ -1053,7 +1165,9 @@ function InspectorAttendanceSection({
                 ))}
               </select>
             </label>
+          </div>
 
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
             <label style={fieldBoxStyle}>
               <span>نوع الإجازة (إن وجدت)</span>
               <input
@@ -1102,7 +1216,7 @@ function InspectorAttendanceSection({
       {/* سجل الحركات للتعديل والحذف للمشرف */}
       {records.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-          لا توجد سجلات حضور أو إجازات أو إضافي مسجلة حتى الآن.
+          لا توجد سجلات حضور أو غياب أو إجازة أو إضافي مسجلة حتى الآن.
         </p>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1140,7 +1254,23 @@ function InspectorAttendanceSection({
                         }
                         style={{
                           ...inputControlStyle,
-                          flex: "1 1 160px",
+                          flex: "1 1 150px",
+                          width: "auto",
+                        }}
+                      />
+                      <input
+                        type="email"
+                        value={editDraft.inspectorEmail}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            inspectorEmail: e.target.value,
+                          })
+                        }
+                        placeholder="الإيميل"
+                        style={{
+                          ...inputControlStyle,
+                          flex: "1 1 190px",
                           width: "auto",
                         }}
                       />
@@ -1154,7 +1284,7 @@ function InspectorAttendanceSection({
                         }
                         style={{
                           ...inputControlStyle,
-                          flex: "1 1 130px",
+                          flex: "1 1 120px",
                           width: "auto",
                         }}
                       >
@@ -1173,7 +1303,7 @@ function InspectorAttendanceSection({
                         placeholder="نوع الإجازة"
                         style={{
                           ...inputControlStyle,
-                          flex: "1 1 140px",
+                          flex: "1 1 130px",
                           width: "auto",
                         }}
                       />
@@ -1191,7 +1321,7 @@ function InspectorAttendanceSection({
                         placeholder="ساعات الإضافي"
                         style={{
                           ...inputControlStyle,
-                          flex: "1 1 120px",
+                          flex: "1 1 110px",
                           width: "auto",
                         }}
                       />
@@ -1204,7 +1334,7 @@ function InspectorAttendanceSection({
                         placeholder="ملاحظات"
                         style={{
                           ...inputControlStyle,
-                          flex: "1 1 180px",
+                          flex: "1 1 160px",
                           width: "auto",
                         }}
                       />
@@ -1239,8 +1369,12 @@ function InspectorAttendanceSection({
                     }}
                   >
                     <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                      <strong>{rec.inspectorName}</strong> | <strong>الصالة:</strong>{" "}
-                      {rec.hall} | <strong>التاريخ:</strong> {rec.date} |{" "}
+                      <strong>{rec.inspectorName}</strong>{" "}
+                      <span style={{ color: "#0284c7", fontWeight: 700 }}>
+                        ({rec.inspectorEmail || findInspectorEmail(rec.inspectorName)})
+                      </span>{" "}
+                      | <strong>الصالة:</strong> {rec.hall} |{" "}
+                      <strong>التاريخ:</strong> {rec.date} |{" "}
                       <strong>الوردية:</strong> {rec.shift}
                       <div style={{ fontSize: 12, color: "#334155" }}>
                         <strong>الحالة:</strong> {rec.status}
