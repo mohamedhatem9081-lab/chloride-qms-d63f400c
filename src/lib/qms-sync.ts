@@ -1,50 +1,75 @@
+const SUPABASE_URL = "https://bztpzotdhrjsencaspdg.supabase.co";
+const SUPABASE_KEY = "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC";
+const TABLE_NAME = "qms_store";
 
-import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+const headers = {
+  apikey: SUPABASE_KEY,
+  Authorization: `Bearer ${SUPABASE_KEY}`,
+  "Content-Type": "application/json",
+  Prefer: "resolution=merge-duplicates,return=minimal",
+};
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-
-export const supabase =
-  SUPABASE_URL && SUPABASE_ANON_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-    : null;
-
-export async function loadBucket<T>(
-  key: "attendance" | "reports",
-  fallback: T
-): Promise<T> {
-  if (!supabase) return fallback;
-  const { data, error } = await supabase
-    .from("qms_store")
-    .select("data")
-    .eq("id", key)
-    .maybeSingle();
-
-  if (error || !data) return fallback;
-  return (data.data as T) ?? fallback;
+export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
+      id
+    )}&select=data`;
+    const res = await fetch(url, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+    });
+    if (!res.ok) return fallback;
+    const rows = (await res.json()) as Array<{ data?: T }>;
+    if (!Array.isArray(rows) || rows.length === 0) return fallback;
+    return rows[0]?.data !== undefined ? (rows[0].data as T) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
-export async function saveBucket<T>(
-  key: "attendance" | "reports",
-  value: T
-): Promise<boolean> {
-  if (!supabase) return false;
-  const { error } = await supabase
-    .from("qms_store")
-    .upsert({ id: key, data: value }, { onConflict: "id" });
-  return !error;
+export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify([{ id, data }]),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
-export function subscribeStoreChanges(
-  onChange: () => void
-): RealtimeChannel | null {
-  if (!supabase) return null;
-  return supabase
-    .channel("qms-store-realtime")
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "qms_store" },
-      () => onChange()
-    )
-    .subscribe();
+export function subscribeStoreChanges(onChange: () => void): {
+  unsubscribe: () => void;
+} {
+  if (typeof window === "undefined") {
+    return { unsubscribe: () => {} };
+  }
+
+  const interval = window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+      onChange();
+    }
+  }, 4000);
+
+  const handleFocus = () => onChange();
+  const handleVisibility = () => {
+    if (document.visibilityState === "visible") {
+      onChange();
+    }
+  };
+
+  window.addEventListener("focus", handleFocus);
+  document.addEventListener("visibilitychange", handleVisibility);
+
+  return {
+    unsubscribe: () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    },
+  };
 }
