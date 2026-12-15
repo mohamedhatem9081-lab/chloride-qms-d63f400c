@@ -28,12 +28,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
-import {
-  supabase,
-  loadBucket,
-  saveBucket,
-  subscribeStoreChanges,
-} from "@/lib/qms-sync";
+import { loadBucket, saveBucket, subscribeStoreChanges } from "@/lib/qms-sync";
 
 const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
 const QA_LOGO_SRC = "/qalogo.jpg";
@@ -2982,13 +2977,7 @@ function ReportsNewPage() {
     }
     const next = savedReports.filter((r) => r.id !== reportId);
     setSavedReports(next);
-    const ok = await saveBucket("reports", next);
-    if (!ok) {
-      setFeedback({
-        type: "error",
-        text: "تعذر مزامنة الحذف مع السحابة — تأكد من إعداد Supabase.",
-      });
-    }
+    await saveBucket("reports", next);
     if (editingReportId === reportId) {
       setEditingReportId(null);
     }
@@ -3019,14 +3008,10 @@ function ReportsNewPage() {
           : r
       );
       setSavedReports(next);
-      const ok = await saveBucket("reports", next);
+      await saveBucket("reports", next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
-      setFeedback(
-        ok
-          ? { type: "success", text: "تم حفظ تعديلات التقرير ومزامنتها لجميع الأجهزة." }
-          : { type: "error", text: "تعذر الحفظ في السحابة — تأكد من إعداد Supabase." }
-      );
+      setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير." });
       return;
     }
 
@@ -3045,22 +3030,15 @@ function ReportsNewPage() {
 
     const next = [newReport, ...savedReports];
     setSavedReports(next);
-    const ok = await saveBucket("reports", next);
+    await saveBucket("reports", next);
     setItems([createEmptyItem(area)]);
-    setFeedback(
-      ok
-        ? {
-            type: "success",
-            text:
-              status === "draft"
-                ? `تم حفظ التقرير (${area} — ${shift} — ${reportDate}) كمسودة على السحابة.`
-                : `تم تقديم التقرير (${area} — ${shift} — ${reportDate}) ومزامنته لجميع الأجهزة.`,
-          }
-        : {
-            type: "error",
-            text: "تعذر الحفظ في السحابة — تأكد من إضافة مفاتيح Supabase.",
-          }
-    );
+    setFeedback({
+      type: "success",
+      text:
+        status === "draft"
+          ? `تم حفظ التقرير (${area} — ${shift} — ${reportDate}) كمسودة.`
+          : `تم تقديم التقرير (${area} — ${shift} — ${reportDate}) بنجاح.`,
+    });
   }
 
   const visibleReports = isInspector
@@ -3089,23 +3067,6 @@ function ReportsNewPage() {
         isSupervisor={isSupervisor}
         onLogout={handleLogoutToLogin}
       />
-
-      {!supabase ? (
-        <div
-          style={{
-            marginBottom: 16,
-            padding: "12px 14px",
-            borderRadius: 12,
-            fontSize: 13,
-            fontWeight: 700,
-            background: "#fef2f2",
-            color: "#991b1b",
-            border: "1px solid #fecaca",
-          }}
-        >
-          لم يتم ضبط متغيرات `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` بعد — أضفها في `.env` وإعدادات الاستضافة لتظهر البيانات على كل الموبايلات.
-        </div>
-      ) : null}
 
       {isInspector ? (
         <InspectorMonthlyAttendanceCard user={currentUser} grid={weeklyGrid} />
