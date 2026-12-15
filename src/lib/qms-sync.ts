@@ -2,7 +2,13 @@ const SUPABASE_URL = "https://bztpzotdhrjsencaspdg.supabase.co";
 const SUPABASE_KEY = "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC";
 const TABLE_NAME = "qms_store";
 
-const headers = {
+let lastSyncError: string | null = null;
+
+export function getLastSyncError(): string | null {
+  return lastSyncError;
+}
+
+const headers: Record<string, string> = {
   apikey: SUPABASE_KEY,
   Authorization: `Bearer ${SUPABASE_KEY}`,
   "Content-Type": "application/json",
@@ -20,14 +26,20 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       cache: "no-store",
     });
     if (!res.ok) {
-      console.error("Supabase load failed:", res.status, await res.text());
+      const bodyText = await res.text();
+      lastSyncError = `Load [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
+      console.error("Supabase load failed:", lastSyncError);
       return fallback;
     }
+    lastSyncError = null;
     const rows = (await res.json()) as Array<{ data?: T }>;
     if (!Array.isArray(rows) || rows.length === 0) return fallback;
     return rows[0]?.data !== undefined ? (rows[0].data as T) : fallback;
   } catch (err) {
-    console.error("Supabase load error:", err);
+    lastSyncError = `Load [${id}] network/error: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
+    console.error("Supabase load error:", lastSyncError);
     return fallback;
   }
 }
@@ -41,12 +53,18 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
       body: JSON.stringify([{ id, data }]),
     });
     if (!res.ok) {
-      console.error("Supabase save failed:", res.status, await res.text());
+      const bodyText = await res.text();
+      lastSyncError = `Save [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
+      console.error("Supabase save failed:", lastSyncError);
       return false;
     }
+    lastSyncError = null;
     return true;
   } catch (err) {
-    console.error("Supabase save error:", err);
+    lastSyncError = `Save [${id}] network/error: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
+    console.error("Supabase save error:", lastSyncError);
     return false;
   }
 }
