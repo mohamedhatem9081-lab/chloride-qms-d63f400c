@@ -1401,11 +1401,13 @@ function WeeklyAttendanceTable({
   grid,
   onChangeGrid,
   onSyncError,
+  onSaveSuccess,
 }: {
   role: RoleType;
   grid: WeeklyAttendanceGrid;
   onChangeGrid: (next: WeeklyAttendanceGrid) => void;
   onSyncError: (msg: string) => void;
+  onSaveSuccess: (msg: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -1457,6 +1459,7 @@ function WeeklyAttendanceTable({
     const ok = await saveBucketOrAlert("attendance", next, onSyncError);
     if (!ok) return;
     onChangeGrid(next);
+    onSaveSuccess("تم التسجيل بنجاح");
   }
 
   async function applyDoubleShift() {
@@ -1479,6 +1482,7 @@ function WeeklyAttendanceTable({
     const ok = await saveBucketOrAlert("attendance", next, onSyncError);
     if (!ok) return;
     onChangeGrid(next);
+    onSaveSuccess("تم التسجيل بنجاح");
   }
 
   function getStatusStyle(status: CellStatus): CSSProperties {
@@ -2891,6 +2895,10 @@ function ReportsNewPage() {
     setFeedback({ type: "error", text: msg });
   }
 
+  function showSaveSuccess(msg: string) {
+    setFeedback({ type: "success", text: msg });
+  }
+
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
     let active = true;
@@ -3013,7 +3021,7 @@ function ReportsNewPage() {
       setSavedReports(next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
-      setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير." });
+      setFeedback({ type: "success", text: "تم التسجيل بنجاح" });
       return;
     }
 
@@ -3037,10 +3045,7 @@ function ReportsNewPage() {
     setItems([createEmptyItem(area)]);
     setFeedback({
       type: "success",
-      text:
-        status === "draft"
-          ? `تم حفظ التقرير (${area} — ${shift} — ${reportDate}) كمسودة.`
-          : `تم تقديم التقرير (${area} — ${shift} — ${reportDate}) بنجاح.`,
+      text: "تم التسجيل بنجاح",
     });
   }
 
@@ -3201,6 +3206,7 @@ function ReportsNewPage() {
             grid={weeklyGrid}
             onChangeGrid={setWeeklyGrid}
             onSyncError={showSyncError}
+            onSaveSuccess={showSaveSuccess}
           />
           <QualityTeamDirectoryCard role={currentUser.role} />
         </>
