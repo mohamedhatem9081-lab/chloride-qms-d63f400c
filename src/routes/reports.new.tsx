@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
-import { loadBucket, saveBucket, subscribeStoreChanges } from "@/lib/qms-sync";
 
 const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
 const QA_LOGO_SRC = "/qalogo.jpg";
@@ -38,6 +37,9 @@ const SESSION_KEYS = [
   "chloride_qms_session_v8",
   "chloride_qms_public_session_v1",
 ];
+
+const REPORTS_KEY = "chloride_qms_reports_v8";
+const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
 
 const SHIFTS = ["الوردية الأولى", "الوردية الثانية", "الوردية الثالثة"] as const;
 type ShiftName = (typeof SHIFTS)[number];
@@ -300,6 +302,23 @@ const primaryBtnStyle: CSSProperties = {
   cursor: "pointer",
   whiteSpace: "nowrap",
 };
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson<T>(key: string, value: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // تجاهل أخطاء التخزين
+  }
+}
 
 function BrandHeaderBar({
   user,
@@ -1460,7 +1479,7 @@ function WeeklyAttendanceTable({
       [datedCellKey(username, dayEntry.dateIso, shift)]: value,
     };
     onChangeGrid(next);
-    void saveBucket("attendance", next);
+    saveJson(WEEKLY_ATTENDANCE_KEY, next);
   }
 
   function applyDoubleShift() {
@@ -1484,7 +1503,7 @@ function WeeklyAttendanceTable({
       [datedCellKey(doubleShiftInspector, targetDateIso, s2)]: "حاضر",
     };
     onChangeGrid(next);
-    void saveBucket("attendance", next);
+    saveJson(WEEKLY_ATTENDANCE_KEY, next);
   }
 
   function getStatusStyle(status: CellStatus): CSSProperties {
@@ -2877,8 +2896,12 @@ function ReportsNewPage() {
   const [currentUser, setCurrentUser] = useState<ActiveUser>(() =>
     resolveSessionUser()
   );
-  const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
-  const [weeklyGrid, setWeeklyGrid] = useState<WeeklyAttendanceGrid>({});
+  const [savedReports, setSavedReports] = useState<SavedReport[]>(() =>
+    loadJson<SavedReport[]>(REPORTS_KEY, [])
+  );
+  const [weeklyGrid, setWeeklyGrid] = useState<WeeklyAttendanceGrid>(() =>
+    loadJson<WeeklyAttendanceGrid>(WEEKLY_ATTENDANCE_KEY, {})
+  );
 
   const [topHallChoice, setTopHallChoice] = useState<HallFilterValue>("all");
 
@@ -2897,31 +2920,8 @@ function ReportsNewPage() {
 
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
-    let active = true;
-
-    async function syncFromCloud() {
-      const [remoteReports, remoteAttendance] = await Promise.all([
-        loadBucket<SavedReport[]>("reports", []),
-        loadBucket<WeeklyAttendanceGrid>("attendance", {}),
-      ]);
-      if (!active) return;
-      setSavedReports(Array.isArray(remoteReports) ? remoteReports : []);
-      setWeeklyGrid(
-        remoteAttendance && typeof remoteAttendance === "object"
-          ? remoteAttendance
-          : {}
-      );
-    }
-
-    void syncFromCloud();
-    const channel = subscribeStoreChanges(() => {
-      void syncFromCloud();
-    });
-
-    return () => {
-      active = false;
-      channel?.unsubscribe();
-    };
+    setSavedReports(loadJson<SavedReport[]>(REPORTS_KEY, []));
+    setWeeklyGrid(loadJson<WeeklyAttendanceGrid>(WEEKLY_ATTENDANCE_KEY, {}));
   }, []);
 
   const isManager = currentUser.role === "manager";
@@ -2967,7 +2967,7 @@ function ReportsNewPage() {
     });
   }
 
-  async function deleteReport(reportId: string) {
+  function deleteReport(reportId: string) {
     if (!isSupervisor) return;
     if (
       typeof window !== "undefined" &&
@@ -2977,13 +2977,13 @@ function ReportsNewPage() {
     }
     const next = savedReports.filter((r) => r.id !== reportId);
     setSavedReports(next);
-    await saveBucket("reports", next);
+    saveJson(REPORTS_KEY, next);
     if (editingReportId === reportId) {
       setEditingReportId(null);
     }
   }
 
-  async function persistReport(status: "draft" | "submitted") {
+  function persistReport(status: "draft" | "submitted") {
     if (isManager) return;
     const normalizedItems = items.map((it) => ({ ...it, hall: area }));
     const nowIso = new Date().toISOString();
@@ -3008,7 +3008,7 @@ function ReportsNewPage() {
           : r
       );
       setSavedReports(next);
-      await saveBucket("reports", next);
+      saveJson(REPORTS_KEY, next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
       setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير." });
@@ -3030,7 +3030,7 @@ function ReportsNewPage() {
 
     const next = [newReport, ...savedReports];
     setSavedReports(next);
-    await saveBucket("reports", next);
+    saveJson(REPORTS_KEY, next);
     setItems([createEmptyItem(area)]);
     setFeedback({
       type: "success",
@@ -3407,7 +3407,7 @@ function ReportsNewPage() {
             <button
               type="button"
               style={secondaryBtnStyle}
-              onClick={() => void persistReport("draft")}
+              onClick={() => persistReport("draft")}
             >
               <Save size={16} />
               <span>{editingReportId ? "حفظ التعديل كمسودة" : "حفظ كمسودة"}</span>
@@ -3415,7 +3415,7 @@ function ReportsNewPage() {
             <button
               type="button"
               style={primaryBtnStyle}
-              onClick={() => void persistReport("submitted")}
+              onClick={() => persistReport("submitted")}
             >
               <Send size={16} />
               <span>{editingReportId ? "تحديث التقرير" : "تقديم التقرير"}</span>
@@ -3478,7 +3478,7 @@ function ReportsNewPage() {
                     <button
                       type="button"
                       style={secondaryBtnStyle}
-                      onClick={() => void deleteReport(rep.id)}
+                      onClick={() => deleteReport(rep.id)}
                     >
                       <Trash2 size={14} />
                     </button>
