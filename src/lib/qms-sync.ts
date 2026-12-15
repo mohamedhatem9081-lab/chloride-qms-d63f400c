@@ -36,7 +36,7 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     if (!Array.isArray(rows) || rows.length === 0) return fallback;
     return rows[0]?.data !== undefined ? (rows[0].data as T) : fallback;
   } catch (err) {
-    lastSyncError = `Load [${id}] network/error: ${
+    lastSyncError = `Load [${id}] error: ${
       err instanceof Error ? err.message : String(err)
     }`;
     console.error("Supabase load error:", lastSyncError);
@@ -61,12 +61,28 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
     lastSyncError = null;
     return true;
   } catch (err) {
-    lastSyncError = `Save [${id}] network/error: ${
+    lastSyncError = `Save [${id}] error: ${
       err instanceof Error ? err.message : String(err)
     }`;
     console.error("Supabase save error:", lastSyncError);
     return false;
   }
+}
+
+export async function saveBucketOrAlert<T>(
+  id: string,
+  data: T,
+  onErrorUi?: (msg: string) => void
+): Promise<boolean> {
+  const ok = await saveBucket(id, data);
+  if (!ok) {
+    const msg = getLastSyncError() || `فشل حفظ [${id}] في قاعدة البيانات`;
+    if (onErrorUi) onErrorUi(msg);
+    if (typeof window !== "undefined") {
+      window.alert(msg);
+    }
+  }
+  return ok;
 }
 
 export function subscribeStoreChanges(onChange: () => void): {
