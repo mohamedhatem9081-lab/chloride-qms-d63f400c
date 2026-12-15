@@ -102,9 +102,11 @@ function writeLocalBucket<T>(id: string, data: T): void {
   writeStorage(window.sessionStorage, key, serialized);
 }
 
+const isJwt = SUPABASE_KEY.startsWith("eyJ");
+
 const headers: Record<string, string> = {
   apikey: SUPABASE_KEY,
-  Authorization: `Bearer ${SUPABASE_KEY}`,
+  ...(isJwt ? { Authorization: `Bearer ${SUPABASE_KEY}` } : {}),
   "Content-Type": "application/json",
   Prefer: "resolution=merge-duplicates,return=minimal",
 };
@@ -117,7 +119,8 @@ async function pushToSupabase<T>(id: string, data: T): Promise<boolean> {
     body: JSON.stringify([{ id, data }]),
   });
   if (!res.ok) {
-    lastSyncError = `HTTP ${res.status}`;
+    const errText = await res.text().catch(() => "");
+    lastSyncError = `HTTP ${res.status}${errText ? `: ${errText.slice(0, 80)}` : ""}`;
     return false;
   }
   lastSyncError = null;
@@ -140,7 +143,6 @@ export async function flushPendingCloudSync<T>(id: string): Promise<boolean> {
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
   const localData = readLocalBucket<T>(id, fallback);
 
-  // لو في بيانات معلقة محلياً، نحاول نرفعها أولاً
   if (hasPendingCloudSync(id)) {
     try {
       const pushed = await pushToSupabase(id, localData);
@@ -152,7 +154,6 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     }
   }
 
-  // قراءة الأحدث من Supabase
   try {
     const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
       id
@@ -199,7 +200,9 @@ export async function saveBucketOrAlert<T>(
   const cloudOk = await saveBucket(id, data);
   if (onErrorUi) {
     onErrorUi(
-      cloudOk ? "تم التسجيل بنجاح" : "تم التسجيل بنجاح (محفوظ محلياً)"
+      cloudOk
+        ? "تم التسجيل بنجاح"
+        : `تم التسجيل بنجاح (محفوظ محلياً${lastSyncError ? ` - ${lastSyncError}` : ""})`
     );
   }
   return true;
