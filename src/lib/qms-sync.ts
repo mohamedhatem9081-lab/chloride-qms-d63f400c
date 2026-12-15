@@ -20,7 +20,7 @@ const pendingMemory: Record<string, boolean> = {};
 let lastSyncError: string | null = null;
 
 export function getLastSyncError(): string | null {
-  return null;
+  return lastSyncError;
 }
 
 function readStorage(storage: Storage | undefined, key: string): string | null {
@@ -117,6 +117,7 @@ async function pushToSupabase<T>(id: string, data: T): Promise<boolean> {
     body: JSON.stringify([{ id, data }]),
   });
   if (!res.ok) {
+    lastSyncError = `HTTP ${res.status}`;
     return false;
   }
   lastSyncError = null;
@@ -131,6 +132,7 @@ export async function flushPendingCloudSync<T>(id: string): Promise<boolean> {
   try {
     return await pushToSupabase(id, localData);
   } catch {
+    lastSyncError = "offline";
     return false;
   }
 }
@@ -138,15 +140,19 @@ export async function flushPendingCloudSync<T>(id: string): Promise<boolean> {
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
   const localData = readLocalBucket<T>(id, fallback);
 
+  // لو في بيانات معلقة محلياً، نحاول نرفعها أولاً
   if (hasPendingCloudSync(id)) {
     try {
       const pushed = await pushToSupabase(id, localData);
-      if (pushed) return localData;
+      if (!pushed) {
+        return localData;
+      }
     } catch {
-      // نكمل بالبيانات المحلية
+      return localData;
     }
   }
 
+  // قراءة الأحدث من Supabase
   try {
     const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
       id
@@ -159,16 +165,15 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     if (!res.ok) {
       return localData;
     }
-    lastSyncError = null;
     const rows = (await res.json()) as Array<{ data?: T }>;
-    if (!Array.isArray(rows) || rows.length === 0) return localData;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return localData;
+    }
     const remoteData =
       rows[0]?.data !== undefined ? (rows[0].data as T) : localData;
-    if (!hasPendingCloudSync(id)) {
-      writeLocalBucket(id, remoteData);
-      return remoteData;
-    }
-    return localData;
+    lastSyncError = null;
+    writeLocalBucket(id, remoteData);
+    return remoteData;
   } catch {
     return localData;
   }
@@ -181,6 +186,7 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
   try {
     return await pushToSupabase(id, data);
   } catch {
+    lastSyncError = "offline";
     return false;
   }
 }
@@ -191,7 +197,6 @@ export async function saveBucketOrAlert<T>(
   onErrorUi?: (msg: string) => void
 ): Promise<boolean> {
   const cloudOk = await saveBucket(id, data);
-  lastSyncError = null;
   if (onErrorUi) {
     onErrorUi(
       cloudOk ? "تم التسجيل بنجاح" : "تم التسجيل بنجاح (محفوظ محلياً)"
