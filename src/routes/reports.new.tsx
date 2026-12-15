@@ -28,9 +28,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
-
-const REPORTS_KEY = "chloride_qms_reports_v2";
-const WEEKLY_ATTENDANCE_KEY = "chloride_qms_weekly_attendance_v1";
+import {
+  supabase,
+  loadBucket,
+  saveBucket,
+  subscribeStoreChanges,
+} from "@/lib/qms-sync";
 
 const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
 const QA_LOGO_SRC = "/qalogo.jpg";
@@ -495,7 +498,7 @@ function resolveSessionUser(): ActiveUser {
       };
     }
   } catch {
-    // تجاهل أخطاء التخزين المحلي
+    // تجاهل أخطاء قراءة الجلسة
   }
 
   return fallback;
@@ -587,7 +590,6 @@ function getArabicWeekDay(dateObj: Date): WeekDayName {
 
 function getWeekDaysForDate(anchorIso: string): WeekDayEntry[] {
   const anchor = parseIsoDateLocal(anchorIso);
-  // السبت = 6 في JS، لذا عدد الأيام منذ السبت هو (getDay() + 1) % 7
   const offsetFromSaturday = (anchor.getDay() + 1) % 7;
   const saturday = new Date(
     anchor.getFullYear(),
@@ -1033,25 +1035,6 @@ function InspectorMonthlyAttendanceCard({
   );
 }
 
-function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as T;
-    return parsed ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function saveJson<T>(key: string, value: T) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // تجاهل أخطاء التخزين المحلي
-  }
-}
-
 function createEmptyItem(hall: HallName): InspectionItem {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1482,7 +1465,7 @@ function WeeklyAttendanceTable({
       [datedCellKey(username, dayEntry.dateIso, shift)]: value,
     };
     onChangeGrid(next);
-    saveJson(WEEKLY_ATTENDANCE_KEY, next);
+    void saveBucket("attendance", next);
   }
 
   function applyDoubleShift() {
@@ -1506,7 +1489,7 @@ function WeeklyAttendanceTable({
       [datedCellKey(doubleShiftInspector, targetDateIso, s2)]: "حاضر",
     };
     onChangeGrid(next);
-    saveJson(WEEKLY_ATTENDANCE_KEY, next);
+    void saveBucket("attendance", next);
   }
 
   function getStatusStyle(status: CellStatus): CSSProperties {
@@ -2919,8 +2902,31 @@ function ReportsNewPage() {
 
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
-    setSavedReports(loadJson<SavedReport[]>(REPORTS_KEY, []));
-    setWeeklyGrid(loadJson<WeeklyAttendanceGrid>(WEEKLY_ATTENDANCE_KEY, {}));
+    let active = true;
+
+    async function syncFromCloud() {
+      const [remoteReports, remoteAttendance] = await Promise.all([
+        loadBucket<SavedReport[]>("reports", []),
+        loadBucket<WeeklyAttendanceGrid>("attendance", {}),
+      ]);
+      if (!active) return;
+      setSavedReports(Array.isArray(remoteReports) ? remoteReports : []);
+      setWeeklyGrid(
+        remoteAttendance && typeof remoteAttendance === "object"
+          ? remoteAttendance
+          : {}
+      );
+    }
+
+    void syncFromCloud();
+    const channel = subscribeStoreChanges(() => {
+      void syncFromCloud();
+    });
+
+    return () => {
+      active = false;
+      channel?.unsubscribe();
+    };
   }, []);
 
   const isManager = currentUser.role === "manager";
@@ -2966,7 +2972,7 @@ function ReportsNewPage() {
     });
   }
 
-  function deleteReport(reportId: string) {
+  async function deleteReport(reportId: string) {
     if (!isSupervisor) return;
     if (
       typeof window !== "undefined" &&
@@ -2976,13 +2982,19 @@ function ReportsNewPage() {
     }
     const next = savedReports.filter((r) => r.id !== reportId);
     setSavedReports(next);
-    saveJson(REPORTS_KEY, next);
+    const ok = await saveBucket("reports", next);
+    if (!ok) {
+      setFeedback({
+        type: "error",
+        text: "تعذر مزامنة الحذف مع السحابة — تأكد من إعداد Supabase.",
+      });
+    }
     if (editingReportId === reportId) {
       setEditingReportId(null);
     }
   }
 
-  function persistReport(status: "draft" | "submitted") {
+  async function persistReport(status: "draft" | "submitted") {
     if (isManager) return;
     const normalizedItems = items.map((it) => ({ ...it, hall: area }));
     const nowIso = new Date().toISOString();
@@ -3007,10 +3019,14 @@ function ReportsNewPage() {
           : r
       );
       setSavedReports(next);
-      saveJson(REPORTS_KEY, next);
+      const ok = await saveBucket("reports", next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
-      setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير بنجاح." });
+      setFeedback(
+        ok
+          ? { type: "success", text: "تم حفظ تعديلات التقرير ومزامنتها لجميع الأجهزة." }
+          : { type: "error", text: "تعذر الحفظ في السحابة — تأكد من إعداد Supabase." }
+      );
       return;
     }
 
@@ -3029,15 +3045,22 @@ function ReportsNewPage() {
 
     const next = [newReport, ...savedReports];
     setSavedReports(next);
-    saveJson(REPORTS_KEY, next);
+    const ok = await saveBucket("reports", next);
     setItems([createEmptyItem(area)]);
-    setFeedback({
-      type: "success",
-      text:
-        status === "draft"
-          ? `تم حفظ التقرير (${area} — ${shift} — ${reportDate}) كمسودة.`
-          : `تم تقديم وحفظ التقرير (${area} — ${shift} — ${reportDate}).`,
-    });
+    setFeedback(
+      ok
+        ? {
+            type: "success",
+            text:
+              status === "draft"
+                ? `تم حفظ التقرير (${area} — ${shift} — ${reportDate}) كمسودة على السحابة.`
+                : `تم تقديم التقرير (${area} — ${shift} — ${reportDate}) ومزامنته لجميع الأجهزة.`,
+          }
+        : {
+            type: "error",
+            text: "تعذر الحفظ في السحابة — تأكد من إضافة مفاتيح Supabase.",
+          }
+    );
   }
 
   const visibleReports = isInspector
@@ -3066,6 +3089,23 @@ function ReportsNewPage() {
         isSupervisor={isSupervisor}
         onLogout={handleLogoutToLogin}
       />
+
+      {!supabase ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 14px",
+            borderRadius: 12,
+            fontSize: 13,
+            fontWeight: 700,
+            background: "#fef2f2",
+            color: "#991b1b",
+            border: "1px solid #fecaca",
+          }}
+        >
+          لم يتم ضبط متغيرات `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` بعد — أضفها في `.env` وإعدادات الاستضافة لتظهر البيانات على كل الموبايلات.
+        </div>
+      ) : null}
 
       {isInspector ? (
         <InspectorMonthlyAttendanceCard user={currentUser} grid={weeklyGrid} />
@@ -3406,7 +3446,7 @@ function ReportsNewPage() {
             <button
               type="button"
               style={secondaryBtnStyle}
-              onClick={() => persistReport("draft")}
+              onClick={() => void persistReport("draft")}
             >
               <Save size={16} />
               <span>{editingReportId ? "حفظ التعديل كمسودة" : "حفظ كمسودة"}</span>
@@ -3414,7 +3454,7 @@ function ReportsNewPage() {
             <button
               type="button"
               style={primaryBtnStyle}
-              onClick={() => persistReport("submitted")}
+              onClick={() => void persistReport("submitted")}
             >
               <Send size={16} />
               <span>{editingReportId ? "تحديث التقرير" : "تقديم التقرير"}</span>
@@ -3477,7 +3517,7 @@ function ReportsNewPage() {
                     <button
                       type="button"
                       style={secondaryBtnStyle}
-                      onClick={() => deleteReport(rep.id)}
+                      onClick={() => void deleteReport(rep.id)}
                     >
                       <Trash2 size={14} />
                     </button>
