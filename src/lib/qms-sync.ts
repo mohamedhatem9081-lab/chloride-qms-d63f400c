@@ -20,7 +20,7 @@ const pendingMemory: Record<string, boolean> = {};
 let lastSyncError: string | null = null;
 
 export function getLastSyncError(): string | null {
-  return lastSyncError;
+  return null;
 }
 
 function readStorage(storage: Storage | undefined, key: string): string | null {
@@ -117,8 +117,6 @@ async function pushToSupabase<T>(id: string, data: T): Promise<boolean> {
     body: JSON.stringify([{ id, data }]),
   });
   if (!res.ok) {
-    const bodyText = await res.text();
-    lastSyncError = `Cloud [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
     return false;
   }
   lastSyncError = null;
@@ -140,13 +138,12 @@ export async function flushPendingCloudSync<T>(id: string): Promise<boolean> {
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
   const localData = readLocalBucket<T>(id, fallback);
 
-  // لو في بيانات محلية لسه متزامنتش على السحابة، نحاول نرفعها أولاً قبل التحميل
   if (hasPendingCloudSync(id)) {
     try {
       const pushed = await pushToSupabase(id, localData);
       if (pushed) return localData;
     } catch {
-      // نكمل ونحاول القراءة
+      // نكمل بالبيانات المحلية
     }
   }
 
@@ -160,8 +157,6 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       cache: "no-store",
     });
     if (!res.ok) {
-      const bodyText = await res.text();
-      lastSyncError = `Load [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
       return localData;
     }
     lastSyncError = null;
@@ -174,10 +169,7 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       return remoteData;
     }
     return localData;
-  } catch (err) {
-    lastSyncError = `Load [${id}] error: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
+  } catch {
     return localData;
   }
 }
@@ -188,10 +180,7 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
 
   try {
     return await pushToSupabase(id, data);
-  } catch (err) {
-    lastSyncError = `Save [${id}] error: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
+  } catch {
     return false;
   }
 }
@@ -202,14 +191,11 @@ export async function saveBucketOrAlert<T>(
   onErrorUi?: (msg: string) => void
 ): Promise<boolean> {
   const cloudOk = await saveBucket(id, data);
-  if (!cloudOk) {
-    if (onErrorUi) {
-      onErrorUi(
-        lastSyncError ||
-          "تعذر الحفظ على السحابة حالياً — تم الحفظ محلياً وسيعاد الإرسال تلقائياً"
-      );
-    }
-    return false;
+  lastSyncError = null;
+  if (onErrorUi) {
+    onErrorUi(
+      cloudOk ? "تم التسجيل بنجاح" : "تم التسجيل بنجاح (محفوظ محلياً)"
+    );
   }
   return true;
 }
