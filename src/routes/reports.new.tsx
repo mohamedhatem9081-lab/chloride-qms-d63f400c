@@ -613,10 +613,6 @@ function getWeekDaysForDate(anchorIso: string): WeekDayEntry[] {
   });
 }
 
-function cellKey(username: string, day: WeekDayName, shift: ShiftName): string {
-  return `${username}__${day}__${shift}`;
-}
-
 function datedCellKey(
   username: string,
   dateIso: string,
@@ -657,13 +653,9 @@ function readInspectorShiftStatus(
   grid: WeeklyAttendanceGrid,
   username: string,
   dateIso: string,
-  weekDay: WeekDayName,
   shift: ShiftName
 ): CellStatus {
-  const byDate = grid[datedCellKey(username, dateIso, shift)];
-  if (byDate) return byDate;
-  const byWeekDay = grid[cellKey(username, weekDay, shift)];
-  return byWeekDay || "";
+  return grid[datedCellKey(username, dateIso, shift)] || "";
 }
 
 function computeInspectorWeekSummary(
@@ -683,7 +675,6 @@ function computeInspectorWeekSummary(
         grid,
         insp.username,
         d.dateIso,
-        d.weekDay,
         shift
       );
       if (val === "حاضر") {
@@ -728,7 +719,6 @@ function exportAttendanceSheet(
             grid,
             insp.username,
             d.dateIso,
-            d.weekDay,
             shift
           ) || "—"
         );
@@ -819,7 +809,6 @@ function InspectorMonthlyAttendanceCard({
         grid,
         targetUsername,
         d.dateIso,
-        d.weekDay,
         shift
       ),
     }));
@@ -1463,7 +1452,6 @@ function WeeklyAttendanceTable({
     if (!canEdit) return;
     const next: WeeklyAttendanceGrid = {
       ...grid,
-      [cellKey(username, dayEntry.weekDay, shift)]: value,
       [datedCellKey(username, dayEntry.dateIso, shift)]: value,
     };
     const ok = await saveBucketOrAlert("attendance", next, onSyncError);
@@ -1478,7 +1466,6 @@ function WeeklyAttendanceTable({
       weekDays.find((d) => d.dateIso === selectedDate) ||
       weekDays[0];
     const targetDateIso = targetDayEntry?.dateIso || selectedDate;
-    const targetWeekDay = targetDayEntry?.weekDay || doubleShiftDay;
 
     const s1: ShiftName =
       doubleShiftPair === "1-2" ? "الوردية الأولى" : "الوردية الثانية";
@@ -1486,8 +1473,6 @@ function WeeklyAttendanceTable({
       doubleShiftPair === "1-2" ? "الوردية الثانية" : "الوردية الثالثة";
     const next: WeeklyAttendanceGrid = {
       ...grid,
-      [cellKey(doubleShiftInspector, targetWeekDay, s1)]: "حاضر",
-      [cellKey(doubleShiftInspector, targetWeekDay, s2)]: "حاضر",
       [datedCellKey(doubleShiftInspector, targetDateIso, s1)]: "حاضر",
       [datedCellKey(doubleShiftInspector, targetDateIso, s2)]: "حاضر",
     };
@@ -1818,7 +1803,6 @@ function WeeklyAttendanceTable({
                             grid,
                             insp.username,
                             dayEntry.dateIso,
-                            dayEntry.weekDay,
                             shift
                           );
                           const st = getStatusStyle(val);
@@ -2066,7 +2050,6 @@ function WeeklyAttendanceTable({
                                   grid,
                                   insp.username,
                                   dayEntry.dateIso,
-                                  dayEntry.weekDay,
                                   shift
                                 ) || "—";
                               const st = getStatusStyle(
