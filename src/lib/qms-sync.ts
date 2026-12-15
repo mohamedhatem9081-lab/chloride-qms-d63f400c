@@ -13,7 +13,10 @@ const SUPABASE_KEY =
 const TABLE_NAME = envObj.VITE_SUPABASE_TABLE || "qms_store";
 
 const LOCAL_PREFIX = "chloride_qms_local_bucket_v1__";
+const PENDING_PREFIX = "chloride_qms_pending_cloud_v1__";
+
 const memoryFallback: Record<string, unknown> = {};
+const pendingMemory: Record<string, boolean> = {};
 let lastSyncError: string | null = null;
 
 export function getLastSyncError(): string | null {
@@ -29,13 +32,43 @@ function readStorage(storage: Storage | undefined, key: string): string | null {
   }
 }
 
-function writeStorage(storage: Storage | undefined, key: string, value: string): void {
+function writeStorage(
+  storage: Storage | undefined,
+  key: string,
+  value: string
+): void {
   if (!storage) return;
   try {
     storage.setItem(key, value);
   } catch {
     // تجاهل قيود التخزين
   }
+}
+
+function removeStorage(storage: Storage | undefined, key: string): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // تجاهل
+  }
+}
+
+function markPendingCloud(id: string, pending: boolean): void {
+  pendingMemory[id] = pending;
+  if (typeof window === "undefined") return;
+  const key = `${PENDING_PREFIX}${id}`;
+  if (pending) {
+    writeStorage(window.localStorage, key, "1");
+  } else {
+    removeStorage(window.localStorage, key);
+  }
+}
+
+export function hasPendingCloudSync(id: string): boolean {
+  if (pendingMemory[id]) return true;
+  if (typeof window === "undefined") return false;
+  return readStorage(window.localStorage, `${PENDING_PREFIX}${id}`) === "1";
 }
 
 function readLocalBucket<T>(id: string, fallback: T): T {
@@ -76,8 +109,47 @@ const headers: Record<string, string> = {
   Prefer: "resolution=merge-duplicates,return=minimal",
 };
 
+async function pushToSupabase<T>(id: string, data: T): Promise<boolean> {
+  const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify([{ id, data }]),
+  });
+  if (!res.ok) {
+    const bodyText = await res.text();
+    lastSyncError = `Cloud [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
+    return false;
+  }
+  lastSyncError = null;
+  markPendingCloud(id, false);
+  return true;
+}
+
+export async function flushPendingCloudSync<T>(id: string): Promise<boolean> {
+  if (!hasPendingCloudSync(id)) return true;
+  const localData = readLocalBucket<T | null>(id, null);
+  if (localData === null) return false;
+  try {
+    return await pushToSupabase(id, localData);
+  } catch {
+    return false;
+  }
+}
+
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
   const localData = readLocalBucket<T>(id, fallback);
+
+  // لو في بيانات محلية لسه متزامنتش على السحابة، نحاول نرفعها أولاً قبل التحميل
+  if (hasPendingCloudSync(id)) {
+    try {
+      const pushed = await pushToSupabase(id, localData);
+      if (pushed) return localData;
+    } catch {
+      // نكمل ونحاول القراءة
+    }
+  }
+
   try {
     const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
       id
@@ -87,36 +159,39 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       headers,
       cache: "no-store",
     });
-    if (!res.ok) return localData;
+    if (!res.ok) {
+      const bodyText = await res.text();
+      lastSyncError = `Load [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
+      return localData;
+    }
     lastSyncError = null;
     const rows = (await res.json()) as Array<{ data?: T }>;
     if (!Array.isArray(rows) || rows.length === 0) return localData;
     const remoteData =
       rows[0]?.data !== undefined ? (rows[0].data as T) : localData;
-    writeLocalBucket(id, remoteData);
-    return remoteData;
-  } catch {
+    if (!hasPendingCloudSync(id)) {
+      writeLocalBucket(id, remoteData);
+      return remoteData;
+    }
+    return localData;
+  } catch (err) {
+    lastSyncError = `Load [${id}] error: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
     return localData;
   }
 }
 
 export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
   writeLocalBucket(id, data);
+  markPendingCloud(id, true);
+
   try {
-    const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify([{ id, data }]),
-    });
-    if (!res.ok) {
-      lastSyncError = `HTTP ${res.status}`;
-      return false;
-    }
-    lastSyncError = null;
-    return true;
-  } catch {
-    lastSyncError = "offline";
+    return await pushToSupabase(id, data);
+  } catch (err) {
+    lastSyncError = `Save [${id}] error: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
     return false;
   }
 }
@@ -127,8 +202,14 @@ export async function saveBucketOrAlert<T>(
   onErrorUi?: (msg: string) => void
 ): Promise<boolean> {
   const cloudOk = await saveBucket(id, data);
-  if (!cloudOk && onErrorUi) {
-    onErrorUi("تم التسجيل بنجاح (محفوظ على الجهاز لحين استقرار الاتصال)");
+  if (!cloudOk) {
+    if (onErrorUi) {
+      onErrorUi(
+        lastSyncError ||
+          "تعذر الحفظ على السحابة حالياً — تم الحفظ محلياً وسيعاد الإرسال تلقائياً"
+      );
+    }
+    return false;
   }
   return true;
 }
