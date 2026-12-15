@@ -28,7 +28,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
-import { loadBucket, saveBucket, subscribeStoreChanges } from "@/lib/qms-sync";
+import {
+  getLastSyncError,
+  loadBucket,
+  saveBucketOrAlert,
+  subscribeStoreChanges,
+} from "@/lib/qms-sync";
 
 const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
 const QA_LOGO_SRC = "/qalogo.jpg";
@@ -735,7 +740,7 @@ function exportAttendanceSheet(
 
   const bom = "\uFEFF";
   const blob = new Blob([bom + [headers.map(escapeCsv).join(","), ...rows].join("\n")], {
-    type: "application/vnd.ms-excel;charset=utf-8;",
+    type: "text/csv;charset=utf-8;",
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -1406,10 +1411,12 @@ function WeeklyAttendanceTable({
   role,
   grid,
   onChangeGrid,
+  onSyncError,
 }: {
   role: RoleType;
   grid: WeeklyAttendanceGrid;
   onChangeGrid: (next: WeeklyAttendanceGrid) => void;
+  onSyncError: (msg: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -1447,7 +1454,7 @@ function WeeklyAttendanceTable({
     setDoubleShiftDay(dayEntry.weekDay);
   }
 
-  function setCell(
+  async function setCell(
     username: string,
     dayEntry: WeekDayEntry,
     shift: ShiftName,
@@ -1459,11 +1466,12 @@ function WeeklyAttendanceTable({
       [cellKey(username, dayEntry.weekDay, shift)]: value,
       [datedCellKey(username, dayEntry.dateIso, shift)]: value,
     };
+    const ok = await saveBucketOrAlert("attendance", next, onSyncError);
+    if (!ok) return;
     onChangeGrid(next);
-    void saveBucket("attendance", next);
   }
 
-  function applyDoubleShift() {
+  async function applyDoubleShift() {
     if (!canEdit || !doubleShiftInspector) return;
     const targetDayEntry =
       weekDays.find((d) => d.weekDay === doubleShiftDay) ||
@@ -1483,8 +1491,9 @@ function WeeklyAttendanceTable({
       [datedCellKey(doubleShiftInspector, targetDateIso, s1)]: "حاضر",
       [datedCellKey(doubleShiftInspector, targetDateIso, s2)]: "حاضر",
     };
+    const ok = await saveBucketOrAlert("attendance", next, onSyncError);
+    if (!ok) return;
     onChangeGrid(next);
-    void saveBucket("attendance", next);
   }
 
   function getStatusStyle(status: CellStatus): CSSProperties {
@@ -1671,7 +1680,7 @@ function WeeklyAttendanceTable({
                 <button
                   type="button"
                   style={primaryBtnStyle}
-                  onClick={applyDoubleShift}
+                  onClick={() => void applyDoubleShift()}
                 >
                   تطبيق "حاضر" في الورديتين
                 </button>
@@ -1828,7 +1837,7 @@ function WeeklyAttendanceTable({
                                   aria-label={`${insp.name} - ${dayEntry.weekDay} (${dayEntry.dateIso}) - ${shift}`}
                                   value={val}
                                   onChange={(e) =>
-                                    setCell(
+                                    void setCell(
                                       insp.username,
                                       dayEntry,
                                       shift,
@@ -2895,6 +2904,10 @@ function ReportsNewPage() {
     text: string;
   } | null>(null);
 
+  function showSyncError(msg: string) {
+    setFeedback({ type: "error", text: msg });
+  }
+
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
     let active = true;
@@ -2911,6 +2924,10 @@ function ReportsNewPage() {
           ? remoteAttendance
           : {}
       );
+      const err = getLastSyncError();
+      if (err) {
+        setFeedback({ type: "error", text: err });
+      }
     }
 
     void syncFromCloud();
@@ -2976,8 +2993,9 @@ function ReportsNewPage() {
       return;
     }
     const next = savedReports.filter((r) => r.id !== reportId);
+    const ok = await saveBucketOrAlert("reports", next, showSyncError);
+    if (!ok) return;
     setSavedReports(next);
-    await saveBucket("reports", next);
     if (editingReportId === reportId) {
       setEditingReportId(null);
     }
@@ -3007,8 +3025,9 @@ function ReportsNewPage() {
             }
           : r
       );
+      const ok = await saveBucketOrAlert("reports", next, showSyncError);
+      if (!ok) return;
       setSavedReports(next);
-      await saveBucket("reports", next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
       setFeedback({ type: "success", text: "تم حفظ تعديلات التقرير." });
@@ -3029,8 +3048,9 @@ function ReportsNewPage() {
     };
 
     const next = [newReport, ...savedReports];
+    const ok = await saveBucketOrAlert("reports", next, showSyncError);
+    if (!ok) return;
     setSavedReports(next);
-    await saveBucket("reports", next);
     setItems([createEmptyItem(area)]);
     setFeedback({
       type: "success",
@@ -3172,6 +3192,9 @@ function ReportsNewPage() {
             background: feedback.type === "success" ? "#ecfdf5" : "#fef2f2",
             color: feedback.type === "success" ? "#065f46" : "#991b1b",
             border: `1px solid ${feedback.type === "success" ? "#a7f3d0" : "#fecaca"}`,
+            direction: feedback.type === "error" ? "ltr" : "rtl",
+            textAlign: feedback.type === "error" ? "left" : "right",
+            wordBreak: "break-word",
           }}
         >
           {feedback.text}
@@ -3194,6 +3217,7 @@ function ReportsNewPage() {
             role={currentUser.role}
             grid={weeklyGrid}
             onChangeGrid={setWeeklyGrid}
+            onSyncError={showSyncError}
           />
           <QualityTeamDirectoryCard role={currentUser.role} />
         </>
