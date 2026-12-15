@@ -19,11 +19,15 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       headers,
       cache: "no-store",
     });
-    if (!res.ok) return fallback;
+    if (!res.ok) {
+      console.error("Supabase load failed:", res.status, await res.text());
+      return fallback;
+    }
     const rows = (await res.json()) as Array<{ data?: T }>;
     if (!Array.isArray(rows) || rows.length === 0) return fallback;
     return rows[0]?.data !== undefined ? (rows[0].data as T) : fallback;
-  } catch {
+  } catch (err) {
+    console.error("Supabase load error:", err);
     return fallback;
   }
 }
@@ -36,8 +40,13 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
       headers,
       body: JSON.stringify([{ id, data }]),
     });
-    return res.ok;
-  } catch {
+    if (!res.ok) {
+      console.error("Supabase save failed:", res.status, await res.text());
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("Supabase save error:", err);
     return false;
   }
 }
@@ -53,7 +62,7 @@ export function subscribeStoreChanges(onChange: () => void): {
     if (document.visibilityState === "visible") {
       onChange();
     }
-  }, 4000);
+  }, 5000);
 
   const handleFocus = () => onChange();
   const handleVisibility = () => {
