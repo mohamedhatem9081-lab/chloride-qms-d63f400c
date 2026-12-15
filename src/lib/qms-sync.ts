@@ -28,7 +28,6 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     if (!res.ok) {
       const bodyText = await res.text();
       lastSyncError = `Load [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
-      console.error("Supabase load failed:", lastSyncError);
       return fallback;
     }
     lastSyncError = null;
@@ -39,7 +38,6 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     lastSyncError = `Load [${id}] error: ${
       err instanceof Error ? err.message : String(err)
     }`;
-    console.error("Supabase load error:", lastSyncError);
     return fallback;
   }
 }
@@ -55,7 +53,6 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
     if (!res.ok) {
       const bodyText = await res.text();
       lastSyncError = `Save [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
-      console.error("Supabase save failed:", lastSyncError);
       return false;
     }
     lastSyncError = null;
@@ -64,7 +61,6 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
     lastSyncError = `Save [${id}] error: ${
       err instanceof Error ? err.message : String(err)
     }`;
-    console.error("Supabase save error:", lastSyncError);
     return false;
   }
 }
