@@ -25,6 +25,9 @@ import {
   ChevronLeft,
   Lock,
   RotateCcw,
+  Printer,
+  History,
+  Loader2,
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
@@ -214,6 +217,14 @@ type SavedReport = {
 };
 
 type WeeklyAttendanceGrid = Record<string, CellStatus>;
+
+type AuditEntry = {
+  id: string;
+  action: "إضافة تقرير" | "تعديل تقرير" | "حذف تقرير" | "تحديث تمام";
+  actor: string;
+  details: string;
+  timestamp: string;
+};
 
 type FlattenedRow = InspectionItem & {
   date: string;
@@ -431,6 +442,7 @@ function BrandHeaderBar({
         <button
           type="button"
           onClick={onLogout}
+          className="no-print"
           style={{
             ...secondaryBtnStyle,
             background: "rgba(255, 255, 255, 0.1)",
@@ -669,6 +681,43 @@ function computeInspectorWeekSummary(
   let doubleDays = 0;
 
   weekDays.forEach((d) => {
+    let presentInDay = 0;
+    SHIFTS.forEach((shift) => {
+      const val = readInspectorShiftStatus(
+        grid,
+        insp.username,
+        d.dateIso,
+        shift
+      );
+      if (val === "حاضر") {
+        presentShifts += 1;
+        presentInDay += 1;
+      } else if (val === "غياب") {
+        absentShifts += 1;
+      } else if (val === "إجازة") {
+        leaveShifts += 1;
+      }
+    });
+    if (presentInDay >= 2) {
+      doubleDays += 1;
+    }
+  });
+
+  return { presentShifts, absentShifts, leaveShifts, doubleDays };
+}
+
+function computeInspectorMonthSummary(
+  insp: TeamProfile,
+  grid: WeeklyAttendanceGrid,
+  monthStr: string
+) {
+  const days = getMonthDays(monthStr);
+  let presentShifts = 0;
+  let absentShifts = 0;
+  let leaveShifts = 0;
+  let doubleDays = 0;
+
+  days.forEach((d) => {
     let presentInDay = 0;
     SHIFTS.forEach((shift) => {
       const val = readInspectorShiftStatus(
@@ -1187,7 +1236,7 @@ function HallInspectorEntriesCard({
           </h2>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <button
             type="button"
             onClick={() => setCriticalOnly((prev) => !prev)}
@@ -1222,7 +1271,7 @@ function HallInspectorEntriesCard({
         </div>
       </div>
 
-      <div style={{ position: "relative", marginBottom: 14 }}>
+      <div className="no-print" style={{ position: "relative", marginBottom: 14 }}>
         <Search
           size={15}
           color="#64748b"
@@ -1401,15 +1450,28 @@ function WeeklyAttendanceTable({
   grid,
   onChangeGrid,
   onSyncError,
+  onSaveStart,
   onSaveSuccess,
+  onRecordAudit,
+  actorName,
 }: {
   role: RoleType;
   grid: WeeklyAttendanceGrid;
   onChangeGrid: (next: WeeklyAttendanceGrid) => void;
   onSyncError: (msg: string) => void;
+  onSaveStart: () => void;
   onSaveSuccess: (msg: string) => void;
+  onRecordAudit: (
+    action: AuditEntry["action"],
+    details: string
+  ) => void;
+  actorName: string;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [showMonthlySummary, setShowMonthlySummary] = useState(true);
+  const [summaryMonth, setSummaryMonth] = useState<string>(() =>
+    new Date().toISOString().slice(0, 7)
+  );
 
   if (role !== "manager" && role !== "supervisor") {
     return null;
@@ -1438,6 +1500,9 @@ function WeeklyAttendanceTable({
     if (!nextIso) return;
     setSelectedDate(nextIso);
     setDoubleShiftDay(getArabicWeekDay(parseIsoDateLocal(nextIso)));
+    if (/^\d{4}-\d{2}/.test(nextIso)) {
+      setSummaryMonth(nextIso.slice(0, 7));
+    }
   }
 
   function handleDayColumnClick(dayEntry: WeekDayEntry) {
@@ -1452,6 +1517,7 @@ function WeeklyAttendanceTable({
     value: CellStatus
   ) {
     if (!canEdit) return;
+    onSaveStart();
     const next: WeeklyAttendanceGrid = {
       ...grid,
       [datedCellKey(username, dayEntry.dateIso, shift)]: value,
@@ -1459,11 +1525,18 @@ function WeeklyAttendanceTable({
     const ok = await saveBucketOrAlert("attendance", next, onSyncError);
     if (!ok) return;
     onChangeGrid(next);
+    const inspName =
+      INSPECTOR_DIRECTORY.find((i) => i.username === username)?.name || username;
+    onRecordAudit(
+      "تحديث تمام",
+      `تحديث حالة ${inspName} يوم ${dayEntry.dateIso} (${shift}) إلى "${value || "فارغ"}"`
+    );
     onSaveSuccess("تم التسجيل بنجاح");
   }
 
   async function applyDoubleShift() {
     if (!canEdit || !doubleShiftInspector) return;
+    onSaveStart();
     const targetDayEntry =
       weekDays.find((d) => d.weekDay === doubleShiftDay) ||
       weekDays.find((d) => d.dateIso === selectedDate) ||
@@ -1482,6 +1555,13 @@ function WeeklyAttendanceTable({
     const ok = await saveBucketOrAlert("attendance", next, onSyncError);
     if (!ok) return;
     onChangeGrid(next);
+    const inspName =
+      INSPECTOR_DIRECTORY.find((i) => i.username === doubleShiftInspector)
+        ?.name || doubleShiftInspector;
+    onRecordAudit(
+      "تحديث تمام",
+      `تطبيق ورديتين (${s1} + ${s2}) للمفتش ${inspName} بتاريخ ${targetDateIso}`
+    );
     onSaveSuccess("تم التسجيل بنجاح");
   }
 
@@ -1525,7 +1605,7 @@ function WeeklyAttendanceTable({
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <button
             type="button"
             style={secondaryBtnStyle}
@@ -1588,6 +1668,7 @@ function WeeklyAttendanceTable({
       {collapsed ? null : (
         <>
           <div
+            className="no-print"
             style={{
               display: "flex",
               flexWrap: "wrap",
@@ -1678,6 +1759,7 @@ function WeeklyAttendanceTable({
           </div>
 
           <div
+            className="no-print"
             onClick={() => {
               setSelectedInspector(null);
               setZoomOpen(true);
@@ -1697,7 +1779,7 @@ function WeeklyAttendanceTable({
             اضغط على اسم أي يوم لاختيار تاريخه، أو على اسم أي مفتش لفتح نافذة مكبرة تعرض كل تفاصيل الجدول.
           </div>
 
-          <div style={{ overflowX: "auto" }}>
+          <div style={{ overflowX: "auto", marginBottom: 16 }}>
             <table
               style={{
                 width: "100%",
@@ -1883,6 +1965,115 @@ function WeeklyAttendanceTable({
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* ملخص شهري سريع للمشرفين والمدير */}
+          <div
+            style={{
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: 14,
+              background: "#f8fafc",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: showMonthlySummary ? 12 : 0,
+              }}
+            >
+              <strong style={{ fontSize: 14, color: "#1b225c" }}>
+                ملخص شهري سريع للمفتشين ({summaryMonth})
+              </strong>
+
+              <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <input
+                  type="month"
+                  aria-label="شهر الملخص السريع"
+                  value={summaryMonth}
+                  onChange={(e) => setSummaryMonth(e.target.value)}
+                  style={{
+                    ...inputControlStyle,
+                    width: "auto",
+                    padding: "6px 10px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                />
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  onClick={() => setShowMonthlySummary((s) => !s)}
+                >
+                  <span>{showMonthlySummary ? "إخفاء الملخص الشهري" : "إظهار الملخص الشهري"}</span>
+                </button>
+              </div>
+            </div>
+
+            {showMonthlySummary ? (
+              <div style={{ overflowX: "auto" }}>
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    fontSize: 12,
+                    background: "#ffffff",
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#f1f5f9", color: "#0f172a" }}>
+                      <th style={{ border: "1px solid #cbd5e1", padding: "7px 10px", textAlign: "right" }}>
+                        المفتش
+                      </th>
+                      <th style={{ border: "1px solid #cbd5e1", padding: "7px 8px", textAlign: "center" }}>
+                        إجمالي الحضور (ورديات)
+                      </th>
+                      <th style={{ border: "1px solid #cbd5e1", padding: "7px 8px", textAlign: "center" }}>
+                        إجمالي الغياب (ورديات)
+                      </th>
+                      <th style={{ border: "1px solid #cbd5e1", padding: "7px 8px", textAlign: "center" }}>
+                        إجمالي الإجازات (ورديات)
+                      </th>
+                      <th style={{ border: "1px solid #cbd5e1", padding: "7px 8px", textAlign: "center" }}>
+                        أيام مطبّق
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {INSPECTOR_DIRECTORY.map((insp) => {
+                      const mSum = computeInspectorMonthSummary(
+                        insp,
+                        grid,
+                        summaryMonth
+                      );
+                      return (
+                        <tr key={insp.username}>
+                          <td style={{ border: "1px solid #e2e8f0", padding: "6px 10px", fontWeight: 700 }}>
+                            {insp.name}
+                          </td>
+                          <td style={{ border: "1px solid #e2e8f0", padding: "6px 8px", textAlign: "center", color: "#15803d", fontWeight: 800 }}>
+                            {mSum.presentShifts}
+                          </td>
+                          <td style={{ border: "1px solid #e2e8f0", padding: "6px 8px", textAlign: "center", color: "#dc2626", fontWeight: 800 }}>
+                            {mSum.absentShifts}
+                          </td>
+                          <td style={{ border: "1px solid #e2e8f0", padding: "6px 8px", textAlign: "center", color: "#1e40af", fontWeight: 800 }}>
+                            {mSum.leaveShifts}
+                          </td>
+                          <td style={{ border: "1px solid #e2e8f0", padding: "6px 8px", textAlign: "center", color: "#0284c7", fontWeight: 800 }}>
+                            {mSum.doubleDays}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
           </div>
         </>
       )}
@@ -2100,7 +2291,7 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
   }
 
   return (
-    <section style={cardStyle}>
+    <section className="no-print" style={cardStyle}>
       <div
         style={{
           display: "flex",
@@ -2229,18 +2420,299 @@ function QualityTeamDirectoryCard({ role }: { role: RoleType }) {
   );
 }
 
+function AuditLogCard({ logs }: { logs: AuditEntry[] }) {
+  const [collapsed, setCollapsed] = useState(false);
+
+  return (
+    <section className="no-print" style={cardStyle}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: collapsed ? 0 : 12,
+          paddingBottom: collapsed ? 0 : 10,
+          borderBottom: collapsed ? "none" : "1px solid #f1f5f9",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <History size={19} color="#0284c7" />
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
+            سجل النشاط والتعديلات ({logs.length})
+          </h2>
+        </div>
+
+        <button
+          type="button"
+          style={secondaryBtnStyle}
+          onClick={() => setCollapsed((c) => !c)}
+        >
+          {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          <span>{collapsed ? "عرض السجل" : "طي السجل"}</span>
+        </button>
+      </div>
+
+      {collapsed ? null : logs.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
+          لا توجد حركات مسجلة في السجل بعد.
+        </p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 280, overflowY: "auto" }}>
+          {logs.slice(0, 30).map((entry) => (
+            <div
+              key={entry.id}
+              style={{
+                border: "1px solid #e2e8f0",
+                borderRadius: 10,
+                padding: "8px 12px",
+                background: "#f8fafc",
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 12,
+              }}
+            >
+              <div>
+                <strong style={{ color: "#1b225c" }}>[{entry.action}]</strong>{" "}
+                <span>{entry.details}</span>
+              </div>
+              <div style={{ color: "#64748b", fontSize: 11 }}>
+                بواسطة: <strong>{entry.actor}</strong> — {entry.timestamp}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PrintApprovalSheetModal({
+  open,
+  onClose,
+  rows,
+  selectedHall,
+  fromDate,
+  toDate,
+  selectedMonth,
+  totalScrap,
+  overallRate,
+  totalGood,
+  totalCritical,
+  actorName,
+}: {
+  open: boolean;
+  onClose: () => void;
+  rows: FlattenedRow[];
+  selectedHall: HallFilterValue;
+  fromDate: string;
+  toDate: string;
+  selectedMonth: string;
+  totalScrap: number;
+  overallRate: string;
+  totalGood: number;
+  totalCritical: number;
+  actorName: string;
+}) {
+  if (!open) return null;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(15, 23, 42, 0.72)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        zIndex: 1000,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "#ffffff",
+          borderRadius: 16,
+          padding: 24,
+          maxWidth: 980,
+          width: "100%",
+          maxHeight: "90vh",
+          overflowY: "auto",
+          color: "#0f172a",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          className="no-print"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            paddingBottom: 12,
+            marginBottom: 16,
+            borderBottom: "1px solid #e2e8f0",
+          }}
+        >
+          <strong style={{ fontSize: 15 }}>معاينة تقرير الطباعة / PDF للاعتماد</strong>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              style={primaryBtnStyle}
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.print();
+                }
+              }}
+            >
+              <Printer size={14} />
+              <span>طباعة / حفظ PDF</span>
+            </button>
+            <button type="button" style={secondaryBtnStyle} onClick={onClose}>
+              <X size={14} />
+              <span>إغلاق</span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "2px solid #1b225c",
+            paddingBottom: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, color: "#1b225c" }}>
+              تقرير جودة الفحص والتوالف — CHLORIDE QA
+            </h2>
+            <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
+              الصالة: <strong>{selectedHall === "all" ? "كل الصالات" : selectedHall}</strong>{" "}
+              {selectedMonth ? `| الشهر: ${selectedMonth}` : ""}
+              {fromDate ? `| من: ${fromDate}` : ""}
+              {toDate ? `| إلى: ${toDate}` : ""}
+            </div>
+          </div>
+          <div style={{ fontSize: 11, color: "#64748b", textAlign: "left" }}>
+            <div>مُعد التقرير: {actorName}</div>
+            <div>تاريخ الطباعة: {new Date().toLocaleString("ar-EG")}</div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+          <div style={{ ...kpiCardStyle, borderRight: "4px solid #dc2626" }}>
+            <div style={{ fontSize: 11, color: "#64748b" }}>إجمالي التوالف</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#dc2626" }}>{totalScrap}</div>
+          </div>
+          <div style={{ ...kpiCardStyle, borderRight: "4px solid #0284c7" }}>
+            <div style={{ fontSize: 11, color: "#64748b" }}>نسبة التوالف العامة</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#0284c7" }}>{overallRate}</div>
+          </div>
+          <div style={{ ...kpiCardStyle, borderRight: "4px solid #16a34a" }}>
+            <div style={{ fontSize: 11, color: "#64748b" }}>الإنتاج السليم</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#15803d" }}>{totalGood}</div>
+          </div>
+          <div style={{ ...kpiCardStyle, borderRight: "4px solid #1b225c" }}>
+            <div style={{ fontSize: 11, color: "#64748b" }}>العيوب الحرجة</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#1b225c" }}>{totalCritical}</div>
+          </div>
+        </div>
+
+        <div style={{ overflowX: "auto", marginBottom: 24 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+            <thead>
+              <tr style={{ background: "#f1f5f9" }}>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>التاريخ</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>الوردية</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>الصالة</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>الطراز</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>نوع التوالف / العيب</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>عدد التوالف</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>حرج</th>
+                <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>المفتش</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ border: "1px solid #cbd5e1", padding: 12, textAlign: "center" }}>
+                    لا توجد بنود مطابقة للفلاتر الحالية.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r, i) => (
+                  <tr key={`${r.id}-${i}`}>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.date}</td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.shift}</td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.hall}</td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.model || "—"}</td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.scrapTypeLabel}</td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6, textAlign: "center", fontWeight: 700 }}>
+                      {r.numericScrap}
+                    </td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6, textAlign: "center" }}>
+                      {r.critical ? "نعم" : "لا"}
+                    </td>
+                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{r.createdBy}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 16,
+            paddingTop: 12,
+            borderTop: "1px solid #cbd5e1",
+            fontSize: 12,
+          }}
+        >
+          <div style={{ border: "1px dashed #94a3b8", borderRadius: 10, padding: 12, minHeight: 72 }}>
+            <strong>توقيع المفتش:</strong>
+          </div>
+          <div style={{ border: "1px dashed #94a3b8", borderRadius: 10, padding: 12, minHeight: 72 }}>
+            <strong>اعتماد مشرف الجودة:</strong>
+          </div>
+          <div style={{ border: "1px dashed #94a3b8", borderRadius: 10, padding: 12, minHeight: 72 }}>
+            <strong>اعتماد مدير الجودة:</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AnalyticsAndHallsDashboard({
   reports,
   role,
   selectedHallFilter,
   onChangeHallFilter,
+  actorName,
 }: {
   reports: SavedReport[];
   role: RoleType;
   selectedHallFilter: HallFilterValue;
   onChangeHallFilter: (next: HallFilterValue) => void;
+  actorName: string;
 }) {
   const [selectedShiftFilter, setSelectedShiftFilter] = useState<string>("الكل");
+  const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>("");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [printOpen, setPrintOpen] = useState<boolean>(false);
 
   const flatRows: FlattenedRow[] = reports.flatMap((r) =>
     (Array.isArray(r.items) ? r.items : []).map((it) => {
@@ -2264,7 +2736,11 @@ function AnalyticsAndHallsDashboard({
       selectedShiftFilter === "الكل" || row.shift === selectedShiftFilter;
     const matchHall =
       selectedHallFilter === "all" || row.hall === selectedHallFilter;
-    return matchShift && matchHall;
+    const matchMonth =
+      !selectedMonthFilter || row.date.startsWith(selectedMonthFilter);
+    const matchFrom = !fromDate || (row.date !== "—" && row.date >= fromDate);
+    const matchTo = !toDate || (row.date !== "—" && row.date <= toDate);
+    return matchShift && matchHall && matchMonth && matchFrom && matchTo;
   });
 
   const scrapTypeMap = new Map<
@@ -2373,7 +2849,7 @@ function AnalyticsAndHallsDashboard({
           </h2>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <select
             value={selectedShiftFilter}
             onChange={(e) => setSelectedShiftFilter(e.target.value)}
@@ -2415,12 +2891,84 @@ function AnalyticsAndHallsDashboard({
           <button
             type="button"
             style={secondaryBtnStyle}
+            onClick={() => setPrintOpen(true)}
+          >
+            <Printer size={14} />
+            <span>طباعة / PDF للاعتماد</span>
+          </button>
+
+          <button
+            type="button"
+            style={secondaryBtnStyle}
             onClick={() => exportRowsToCsv(filteredRows)}
           >
             <Download size={14} />
             <span>تصدير CSV / Excel</span>
           </button>
         </div>
+      </div>
+
+      {/* فلاتر التاريخ والشهر */}
+      <div
+        className="no-print"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          gap: 10,
+          padding: 12,
+          marginBottom: 14,
+          borderRadius: 12,
+          background: "#f8fafc",
+          border: "1px solid #e2e8f0",
+        }}
+      >
+        <label style={{ ...fieldBoxStyle, flex: "0 1 170px" }}>
+          <span>شهر محدد</span>
+          <input
+            type="month"
+            aria-label="شهر محدد"
+            value={selectedMonthFilter}
+            onChange={(e) => setSelectedMonthFilter(e.target.value)}
+            style={{ ...inputControlStyle, padding: "7px 10px", fontSize: 12 }}
+          />
+        </label>
+
+        <label style={{ ...fieldBoxStyle, flex: "0 1 175px" }}>
+          <span>من تاريخ</span>
+          <input
+            type="date"
+            aria-label="من تاريخ"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            style={{ ...inputControlStyle, padding: "7px 10px", fontSize: 12 }}
+          />
+        </label>
+
+        <label style={{ ...fieldBoxStyle, flex: "0 1 175px" }}>
+          <span>إلى تاريخ</span>
+          <input
+            type="date"
+            aria-label="إلى تاريخ"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            style={{ ...inputControlStyle, padding: "7px 10px", fontSize: 12 }}
+          />
+        </label>
+
+        {selectedMonthFilter || fromDate || toDate ? (
+          <button
+            type="button"
+            style={secondaryBtnStyle}
+            onClick={() => {
+              setSelectedMonthFilter("");
+              setFromDate("");
+              setToDate("");
+            }}
+          >
+            <span>تفريغ فلاتر التاريخ</span>
+          </button>
+        ) : null}
       </div>
 
       {totalCriticalAll > 0 || (latestDay && latestDay.isIncreased) ? (
@@ -2640,6 +3188,21 @@ function AnalyticsAndHallsDashboard({
           </div>
         )}
       </div>
+
+      <PrintApprovalSheetModal
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        rows={filteredRows}
+        selectedHall={selectedHallFilter}
+        fromDate={fromDate}
+        toDate={toDate}
+        selectedMonth={selectedMonthFilter}
+        totalScrap={totalScrapAll}
+        overallRate={overallScrapRate}
+        totalGood={totalGoodAll}
+        totalCritical={totalCriticalAll}
+        actorName={actorName}
+      />
     </section>
   );
 }
@@ -2875,6 +3438,7 @@ function ReportsNewPage() {
   );
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [weeklyGrid, setWeeklyGrid] = useState<WeeklyAttendanceGrid>({});
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
 
   const [topHallChoice, setTopHallChoice] = useState<HallFilterValue>("all");
 
@@ -2886,27 +3450,59 @@ function ReportsNewPage() {
     createEmptyItem("صالة التجميع"),
   ]);
 
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
+  function showSaveStart() {
+    setIsSaving(true);
+    setFeedback(null);
+  }
+
   function showSyncError(msg: string) {
+    setIsSaving(false);
     setFeedback({ type: "error", text: msg });
   }
 
   function showSaveSuccess(msg: string) {
+    setIsSaving(false);
     setFeedback({ type: "success", text: msg });
   }
+
+  function recordAudit(action: AuditEntry["action"], details: string) {
+    const entry: AuditEntry = {
+      id: `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      action,
+      actor: currentUser.name,
+      details,
+      timestamp: new Date().toLocaleString("ar-EG"),
+    };
+    setAuditLogs((prev) => {
+      const next = [entry, ...prev].slice(0, 100);
+      void saveBucketOrAlert("audit_log", next, () => {});
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (!feedback || feedback.type !== "success") return;
+    const timer = window.setTimeout(() => {
+      setFeedback(null);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   useEffect(() => {
     setCurrentUser(resolveSessionUser());
     let active = true;
 
     async function syncFromCloud() {
-      const [remoteReports, remoteAttendance] = await Promise.all([
+      const [remoteReports, remoteAttendance, remoteAudit] = await Promise.all([
         loadBucket<SavedReport[]>("reports", []),
         loadBucket<WeeklyAttendanceGrid>("attendance", {}),
+        loadBucket<AuditEntry[]>("audit_log", []),
       ]);
       if (!active) return;
       setSavedReports(Array.isArray(remoteReports) ? remoteReports : []);
@@ -2915,6 +3511,7 @@ function ReportsNewPage() {
           ? remoteAttendance
           : {}
       );
+      setAuditLogs(Array.isArray(remoteAudit) ? remoteAudit : []);
       const err = getLastSyncError();
       if (err) {
         setFeedback({ type: "error", text: err });
@@ -2983,6 +3580,8 @@ function ReportsNewPage() {
     ) {
       return;
     }
+    const target = savedReports.find((r) => r.id === reportId);
+    showSaveStart();
     const next = savedReports.filter((r) => r.id !== reportId);
     const ok = await saveBucketOrAlert("reports", next, showSyncError);
     if (!ok) return;
@@ -2990,16 +3589,25 @@ function ReportsNewPage() {
     if (editingReportId === reportId) {
       setEditingReportId(null);
     }
+    recordAudit(
+      "حذف تقرير",
+      target
+        ? `حذف تقرير ${target.area} — ${target.shift} — ${target.date}`
+        : `حذف تقرير ${reportId}`
+    );
+    showSaveSuccess("تم التسجيل بنجاح");
   }
 
   async function persistReport(status: "draft" | "submitted") {
     if (isManager) return;
+    showSaveStart();
     const normalizedItems = items.map((it) => ({ ...it, hall: area }));
     const nowIso = new Date().toISOString();
 
     if (editingReportId) {
       const target = savedReports.find((r) => r.id === editingReportId);
       if (!target || !canEditReport(target)) {
+        setIsSaving(false);
         setFeedback({ type: "error", text: "لا تملك صلاحية تعديل هذا التقرير." });
         return;
       }
@@ -3021,7 +3629,13 @@ function ReportsNewPage() {
       setSavedReports(next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
-      setFeedback({ type: "success", text: "تم التسجيل بنجاح" });
+      recordAudit(
+        "تعديل تقرير",
+        `تعديل تقرير ${area} — ${shift} — ${reportDate} (${
+          status === "submitted" ? "مقدّم" : "مسودة"
+        })`
+      );
+      showSaveSuccess("تم التسجيل بنجاح");
       return;
     }
 
@@ -3043,10 +3657,11 @@ function ReportsNewPage() {
     if (!ok) return;
     setSavedReports(next);
     setItems([createEmptyItem(area)]);
-    setFeedback({
-      type: "success",
-      text: "تم التسجيل بنجاح",
-    });
+    recordAudit(
+      "إضافة تقرير",
+      `تسجيل تقرير ${area} — ${shift} — ${reportDate} (${normalizedItems.length} بند)`
+    );
+    showSaveSuccess("تم التسجيل بنجاح");
   }
 
   const visibleReports = isInspector
@@ -3069,6 +3684,8 @@ function ReportsNewPage() {
         boxSizing: "border-box",
       }}
     >
+      <style>{`@media print { .no-print { display: none !important; } body { background: #ffffff !important; } }`}</style>
+
       <BrandHeaderBar
         user={currentUser}
         isManager={isManager}
@@ -3082,6 +3699,7 @@ function ReportsNewPage() {
 
       {isManager || isSupervisor ? (
         <section
+          className="no-print"
           style={{
             ...cardStyle,
             background: "#f0f9ff",
@@ -3169,6 +3787,27 @@ function ReportsNewPage() {
         </section>
       ) : null}
 
+      {isSaving ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 14px",
+            borderRadius: 12,
+            fontSize: 13,
+            fontWeight: 700,
+            background: "#f0f9ff",
+            color: "#0369a1",
+            border: "1px solid #bae6fd",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Loader2 size={16} />
+          <span>جاري الحفظ...</span>
+        </div>
+      ) : null}
+
       {feedback ? (
         <div
           style={{
@@ -3200,20 +3839,25 @@ function ReportsNewPage() {
             role={currentUser.role}
             selectedHallFilter={topHallChoice}
             onChangeHallFilter={handleSelectTopHall}
+            actorName={currentUser.name}
           />
           <WeeklyAttendanceTable
             role={currentUser.role}
             grid={weeklyGrid}
             onChangeGrid={setWeeklyGrid}
             onSyncError={showSyncError}
+            onSaveStart={showSaveStart}
             onSaveSuccess={showSaveSuccess}
+            onRecordAudit={recordAudit}
+            actorName={currentUser.name}
           />
+          <AuditLogCard logs={auditLogs} />
           <QualityTeamDirectoryCard role={currentUser.role} />
         </>
       ) : null}
 
       {isSupervisor || isInspector ? (
-        <section style={cardStyle}>
+        <section className="no-print" style={cardStyle}>
           <div
             style={{
               display: "flex",
@@ -3437,7 +4081,7 @@ function ReportsNewPage() {
         </section>
       ) : null}
 
-      <section style={cardStyle}>
+      <section className="no-print" style={cardStyle}>
         <h2 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 800 }}>
           {isInspector
             ? `تقارير الفحص والتوالف الخاصة بك (${visibleReports.length})`
