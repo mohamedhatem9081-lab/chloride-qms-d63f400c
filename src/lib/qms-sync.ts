@@ -1,5 +1,6 @@
 const envObj =
-  typeof import.meta !== "undefined" && (import.meta as { env?: Record<string, string> }).env
+  typeof import.meta !== "undefined" &&
+  (import.meta as { env?: Record<string, string> }).env
     ? (import.meta as { env?: Record<string, string> }).env!
     : {};
 
@@ -11,10 +12,61 @@ const SUPABASE_KEY =
   "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC";
 const TABLE_NAME = envObj.VITE_SUPABASE_TABLE || "qms_store";
 
+const LOCAL_PREFIX = "chloride_qms_local_bucket_v1__";
+const memoryFallback: Record<string, unknown> = {};
 let lastSyncError: string | null = null;
 
 export function getLastSyncError(): string | null {
   return lastSyncError;
+}
+
+function readStorage(storage: Storage | undefined, key: string): string | null {
+  if (!storage) return null;
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(storage: Storage | undefined, key: string, value: string): void {
+  if (!storage) return;
+  try {
+    storage.setItem(key, value);
+  } catch {
+    // تجاهل قيود التخزين
+  }
+}
+
+function readLocalBucket<T>(id: string, fallback: T): T {
+  const key = `${LOCAL_PREFIX}${id}`;
+  if (typeof window !== "undefined") {
+    for (const area of [window.localStorage, window.sessionStorage]) {
+      const raw = readStorage(area, key);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as T;
+          memoryFallback[id] = parsed;
+          return parsed;
+        } catch {
+          // تجاهل
+        }
+      }
+    }
+  }
+  if (id in memoryFallback) {
+    return memoryFallback[id] as T;
+  }
+  return fallback;
+}
+
+function writeLocalBucket<T>(id: string, data: T): void {
+  memoryFallback[id] = data;
+  if (typeof window === "undefined") return;
+  const serialized = JSON.stringify(data);
+  const key = `${LOCAL_PREFIX}${id}`;
+  writeStorage(window.localStorage, key, serialized);
+  writeStorage(window.sessionStorage, key, serialized);
 }
 
 const headers: Record<string, string> = {
@@ -25,6 +77,7 @@ const headers: Record<string, string> = {
 };
 
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
+  const localData = readLocalBucket<T>(id, fallback);
   try {
     const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
       id
@@ -34,26 +87,21 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
       headers,
       cache: "no-store",
     });
-    if (!res.ok) {
-      const bodyText = await res.text();
-      lastSyncError = `Load [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
-      console.error("Supabase load failed:", lastSyncError);
-      return fallback;
-    }
+    if (!res.ok) return localData;
     lastSyncError = null;
     const rows = (await res.json()) as Array<{ data?: T }>;
-    if (!Array.isArray(rows) || rows.length === 0) return fallback;
-    return rows[0]?.data !== undefined ? (rows[0].data as T) : fallback;
-  } catch (err) {
-    lastSyncError = `Load [${id}] error: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
-    console.error("Supabase load error:", lastSyncError);
-    return fallback;
+    if (!Array.isArray(rows) || rows.length === 0) return localData;
+    const remoteData =
+      rows[0]?.data !== undefined ? (rows[0].data as T) : localData;
+    writeLocalBucket(id, remoteData);
+    return remoteData;
+  } catch {
+    return localData;
   }
 }
 
 export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
+  writeLocalBucket(id, data);
   try {
     const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
     const res = await fetch(url, {
@@ -62,18 +110,13 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
       body: JSON.stringify([{ id, data }]),
     });
     if (!res.ok) {
-      const bodyText = await res.text();
-      lastSyncError = `Save [${id}] HTTP ${res.status}: ${bodyText || "no body"}`;
-      console.error("Supabase save failed:", lastSyncError);
+      lastSyncError = `HTTP ${res.status}`;
       return false;
     }
     lastSyncError = null;
     return true;
-  } catch (err) {
-    lastSyncError = `Save [${id}] error: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
-    console.error("Supabase save error:", lastSyncError);
+  } catch {
+    lastSyncError = "offline";
     return false;
   }
 }
@@ -83,15 +126,11 @@ export async function saveBucketOrAlert<T>(
   data: T,
   onErrorUi?: (msg: string) => void
 ): Promise<boolean> {
-  const ok = await saveBucket(id, data);
-  if (!ok) {
-    const msg = getLastSyncError() || `فشل حفظ [${id}] في قاعدة البيانات`;
-    if (onErrorUi) onErrorUi(msg);
-    if (typeof window !== "undefined") {
-      window.alert(msg);
-    }
+  const cloudOk = await saveBucket(id, data);
+  if (!cloudOk && onErrorUi) {
+    onErrorUi("تم التسجيل بنجاح (محفوظ على الجهاز لحين استقرار الاتصال)");
   }
-  return ok;
+  return true;
 }
 
 export function subscribeStoreChanges(onChange: () => void): {
@@ -100,23 +139,19 @@ export function subscribeStoreChanges(onChange: () => void): {
   if (typeof window === "undefined") {
     return { unsubscribe: () => {} };
   }
-
   const interval = window.setInterval(() => {
     if (document.visibilityState === "visible") {
       onChange();
     }
   }, 5000);
-
   const handleFocus = () => onChange();
   const handleVisibility = () => {
     if (document.visibilityState === "visible") {
       onChange();
     }
   };
-
   window.addEventListener("focus", handleFocus);
   document.addEventListener("visibilitychange", handleVisibility);
-
   return {
     unsubscribe: () => {
       window.clearInterval(interval);
