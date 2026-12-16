@@ -29,7 +29,7 @@ import {
   History,
   Loader2,
 } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
 import {
   getLastSyncError,
@@ -60,6 +60,779 @@ const SHORT_SHIFT_LABELS: Record<ShiftName, string> = {
   "الوردية الثانية": "و2",
   "الوردية الثالثة": "و3",
 };
+
+const DOUGH_SHIFTS = ["A", "B", "C"] as const;
+type DoughShiftCode = (typeof DOUGH_SHIFTS)[number];
+
+type DoughMachineNumber = "1" | "2";
+type DoughModelCode = "XP" | "XWP" | "FP" | "XN" | "XWN" | "FN";
+
+type DoughSpecEntry = {
+  model: DoughModelCode;
+  specCode: string;
+  min: number;
+  average: number;
+  max: number;
+};
+
+type DoughWeightsData = {
+  date: string;
+  shift: DoughShiftCode;
+  machine: DoughMachineNumber;
+  model: DoughModelCode;
+  rightWeights: (number | null)[];
+  leftWeights: (number | null)[];
+};
+
+type DoughStatsResult = {
+  count: number;
+  average: number | null;
+  max: number | null;
+  min: number | null;
+  stdDev: number | null;
+  cpk: number | null;
+  outOfSpecCount: number;
+};
+
+const DOUGH_MODELS: DoughModelCode[] = ["XP", "XWP", "FP", "XN", "XWN", "FN"];
+
+// ربط الطرازات بجدول مواصفة أوزان بلاكات العجينة قبل الفلاش
+const DOUGH_SPEC_TABLE: Record<DoughModelCode, DoughSpecEntry> = {
+  XP: { model: "XP", specCode: "x1.4p", min: 154, average: 156, max: 158 },
+  XWP: { model: "XWP", specCode: "xw1.4P", min: 134, average: 136, max: 138 },
+  FP: { model: "FP", specCode: "F1.25P", min: 112, average: 114, max: 116 },
+  XN: { model: "XN", specCode: "x1.25N", min: 127, average: 129, max: 131 },
+  XWN: { model: "XWN", specCode: "xw1.25N", min: 116, average: 118, max: 120 },
+  FN: { model: "FN", specCode: "F1.15N", min: 99, average: 101, max: 103 },
+};
+
+function isNumericReading(val: number | null | undefined): val is number {
+  return typeof val === "number" && Number.isFinite(val);
+}
+
+function isReadingOutOfSpec(
+  val: number | null | undefined,
+  spec: DoughSpecEntry
+): boolean {
+  if (!isNumericReading(val)) return false;
+  return val < spec.min || val > spec.max;
+}
+
+function computeDoughStats(
+  values: (number | null | undefined)[],
+  spec: DoughSpecEntry
+): DoughStatsResult {
+  const valid = values.filter(isNumericReading);
+  const count = valid.length;
+  if (count === 0) {
+    return {
+      count: 0,
+      average: null,
+      max: null,
+      min: null,
+      stdDev: null,
+      cpk: null,
+      outOfSpecCount: 0,
+    };
+  }
+
+  const sum = valid.reduce((acc, v) => acc + v, 0);
+  const average = sum / count;
+  const max = Math.max(...valid);
+  const min = Math.min(...valid);
+  const outOfSpecCount = valid.filter(
+    (v) => v < spec.min || v > spec.max
+  ).length;
+
+  let stdDev: number | null = null;
+  let cpk: number | null = null;
+
+  if (count > 1) {
+    const sqDiffs = valid.reduce((acc, v) => acc + Math.pow(v - average, 2), 0);
+    stdDev = Math.sqrt(sqDiffs / (count - 1));
+    if (stdDev > 0) {
+      const cpu = (spec.max - average) / (3 * stdDev);
+      const cpl = (average - spec.min) / (3 * stdDev);
+      cpk = Math.min(cpu, cpl);
+    } else {
+      cpk = average >= spec.min && average <= spec.max ? 9.99 : -9.99;
+    }
+  }
+
+  return { count, average, max, min, stdDev, cpk, outOfSpecCount };
+}
+
+function formatDoughNumber(val: number | null, decimals = 2): string {
+  if (val === null || !Number.isFinite(val)) return "—";
+  return Number.isInteger(val) ? String(val) : val.toFixed(decimals);
+}
+
+function createDefaultDoughWeights(
+  dateStr: string,
+  shift: DoughShiftCode = "A"
+): DoughWeightsData {
+  return {
+    date: dateStr,
+    shift,
+    machine: "1",
+    model: "XP",
+    rightWeights: Array<number | null>(20).fill(null),
+    leftWeights: Array<number | null>(20).fill(null),
+  };
+}
+
+function DoughCpkChartCard({
+  dough,
+  spec,
+  stats,
+}: {
+  dough: DoughWeightsData;
+  spec: DoughSpecEntry;
+  stats: DoughStatsResult;
+}) {
+  const points = useMemo(() => {
+    const pts: { label: string; value: number; out: boolean }[] = [];
+    dough.rightWeights.forEach((v, idx) => {
+      if (isNumericReading(v)) {
+        pts.push({
+          label: `R${idx + 1}`,
+          value: v,
+          out: isReadingOutOfSpec(v, spec),
+        });
+      }
+    });
+    dough.leftWeights.forEach((v, idx) => {
+      if (isNumericReading(v)) {
+        pts.push({
+          label: `L${idx + 1}`,
+          value: v,
+          out: isReadingOutOfSpec(v, spec),
+        });
+      }
+    });
+    return pts;
+  }, [dough.rightWeights, dough.leftWeights, spec]);
+
+  const svgW = 760;
+  const svgH = 230;
+  const padL = 48;
+  const padR = 22;
+  const padT = 22;
+  const padB = 34;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+
+  const allY = [spec.min, spec.max, spec.average, ...points.map((p) => p.value)];
+  const minY = Math.min(...allY) - 2;
+  const maxY = Math.max(...allY) + 2;
+
+  const getY = (val: number) =>
+    padT + plotH - ((val - minY) / (maxY - minY || 1)) * plotH;
+  const getX = (i: number, total: number) =>
+    total <= 1 ? padL + plotW / 2 : padL + (i / (total - 1)) * plotW;
+
+  const cpkLabel =
+    stats.cpk === null
+      ? "غير كافٍ"
+      : stats.cpk >= 1.33
+      ? "ممتاز (≥ 1.33)"
+      : stats.cpk >= 1.0
+      ? "مقبول (1.00 - 1.33)"
+      : "يحتاج ضبط (< 1.00)";
+
+  return (
+    <div
+      style={{
+        marginTop: 14,
+        border: "1px solid #cbd5e1",
+        borderRadius: 12,
+        padding: 14,
+        background: "#ffffff",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+          marginBottom: 10,
+        }}
+      >
+        <strong style={{ fontSize: 14, color: "#1b225c" }}>
+          شارت Cpk لأوزان العجينة — الطراز: {dough.model} ({spec.specCode}) |
+          الماكينة: {dough.machine === "1" ? "ماكينة 1" : "ماكينة 2"} | الوردية:{" "}
+          {dough.shift} | التاريخ: {dough.date || "—"}
+        </strong>
+
+        <span
+          style={{
+            padding: "4px 10px",
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 800,
+            background: "#eef2ff",
+            color: "#1b225c",
+            border: "1px solid #c7d2fe",
+          }}
+        >
+          Cpk: {formatDoughNumber(stats.cpk, 2)} — {cpkLabel}
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 12,
+          fontSize: 12,
+          color: "#334155",
+          marginBottom: 10,
+        }}
+      >
+        <span>
+          <strong>LSL (Min):</strong> {spec.min}
+        </span>
+        <span>
+          <strong>Target (Avg):</strong> {spec.average}
+        </span>
+        <span>
+          <strong>USL (Max):</strong> {spec.max}
+        </span>
+        <span>
+          <strong>Std Dev:</strong> {formatDoughNumber(stats.stdDev, 2)}
+        </span>
+        <span>
+          <strong>خارج المواصفة:</strong>{" "}
+          <strong style={{ color: stats.outOfSpecCount > 0 ? "#dc2626" : "#15803d" }}>
+            {stats.outOfSpecCount}
+          </strong>
+        </span>
+      </div>
+
+      {points.length === 0 ? (
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 10,
+            background: "#f8fafc",
+            border: "1px dashed #cbd5e1",
+            textAlign: "center",
+            fontSize: 12,
+            color: "#64748b",
+          }}
+        >
+          لا توجد قراءات مسجلة لرسم شارت Cpk.
+        </div>
+      ) : (
+        <div style={{ overflowX: "auto" }}>
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            dir="ltr"
+            style={{ width: "100%", minWidth: 560, height: "auto", display: "block" }}
+          >
+            <line
+              x1={padL}
+              y1={getY(spec.max)}
+              x2={svgW - padR}
+              y2={getY(spec.max)}
+              stroke="#dc2626"
+              strokeDasharray="5 4"
+              strokeWidth={1.5}
+            />
+            <text x={padL + 4} y={getY(spec.max) - 4} fill="#dc2626" fontSize={10} fontWeight="bold">
+              USL ({spec.max})
+            </text>
+
+            <line
+              x1={padL}
+              y1={getY(spec.average)}
+              x2={svgW - padR}
+              y2={getY(spec.average)}
+              stroke="#16a34a"
+              strokeDasharray="3 3"
+              strokeWidth={1.3}
+            />
+            <text x={padL + 4} y={getY(spec.average) - 4} fill="#16a34a" fontSize={10} fontWeight="bold">
+              Avg ({spec.average})
+            </text>
+
+            <line
+              x1={padL}
+              y1={getY(spec.min)}
+              x2={svgW - padR}
+              y2={getY(spec.min)}
+              stroke="#dc2626"
+              strokeDasharray="5 4"
+              strokeWidth={1.5}
+            />
+            <text x={padL + 4} y={getY(spec.min) + 12} fill="#dc2626" fontSize={10} fontWeight="bold">
+              LSL ({spec.min})
+            </text>
+
+            <polyline
+              fill="none"
+              stroke="#1b225c"
+              strokeWidth={2}
+              points={points
+                .map((p, idx) => `${getX(idx, points.length)},${getY(p.value)}`)
+                .join(" ")}
+            />
+
+            {points.map((p, idx) => {
+              const cx = getX(idx, points.length);
+              const cy = getY(p.value);
+              return (
+                <g key={`${p.label}-${idx}`}>
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={4}
+                    fill={p.out ? "#dc2626" : "#0284c7"}
+                    stroke="#ffffff"
+                    strokeWidth={1.5}
+                  />
+                  {(points.length <= 24 || idx % 2 === 0) && (
+                    <text x={cx} y={svgH - 10} textAnchor="middle" fontSize={9} fill="#64748b">
+                      {p.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="#94a3b8" strokeWidth={1} />
+            <line x1={padL} y1={padT + plotH} x2={svgW - padR} y2={padT + plotH} stroke="#94a3b8" strokeWidth={1} />
+          </svg>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DoughWeightsManagerSupervisorView({
+  dough,
+}: {
+  dough: DoughWeightsData;
+}) {
+  const spec = DOUGH_SPEC_TABLE[dough.model] || DOUGH_SPEC_TABLE.XP;
+  const rightStats = useMemo(
+    () => computeDoughStats(dough.rightWeights, spec),
+    [dough.rightWeights, spec]
+  );
+  const leftStats = useMemo(
+    () => computeDoughStats(dough.leftWeights, spec),
+    [dough.leftWeights, spec]
+  );
+  const overallStats = useMemo(
+    () => computeDoughStats([...dough.rightWeights, ...dough.leftWeights], spec),
+    [dough.rightWeights, dough.leftWeights, spec]
+  );
+
+  return (
+    <div
+      style={{
+        marginTop: 16,
+        border: "1px solid #cbd5e1",
+        borderRadius: 14,
+        padding: 14,
+        background: "#f8fafc",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+          marginBottom: 12,
+          paddingBottom: 8,
+          borderBottom: "1px solid #e2e8f0",
+        }}
+      >
+        <strong style={{ fontSize: 15, color: "#1b225c" }}>
+          أوزان العجينة — عرض المدير والمشرف
+        </strong>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, fontWeight: 700 }}>
+          <span>الطراز: {dough.model} ({spec.specCode})</span>
+          <span>| التاريخ: {dough.date || "—"}</span>
+          <span>| الوردية: {dough.shift}</span>
+          <span>| الماكينة: {dough.machine === "1" ? "ماكينة 1" : "ماكينة 2"}</span>
+          <span>| المواصفة: [{spec.min} – {spec.max}] (Avg {spec.average})</span>
+        </div>
+      </div>
+
+      {/* الجانب الأيمن */}
+      <div style={{ marginBottom: 12, background: "#ffffff", borderRadius: 10, padding: 10, border: "1px solid #e2e8f0" }}>
+        <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 8 }}>
+          الجانب الأيمن (20 عمود)
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(46px, 1fr))", gap: 6 }}>
+          {dough.rightWeights.map((val, idx) => {
+            const out = isReadingOutOfSpec(val, spec);
+            return (
+              <div
+                key={`mgr-r-${idx}`}
+                style={{
+                  borderRadius: 8,
+                  padding: "6px 4px",
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  background: out ? "#fee2e2" : "#f8fafc",
+                  color: out ? "#991b1b" : "#0f172a",
+                  border: out ? "1px solid #ef4444" : "1px solid #cbd5e1",
+                }}
+              >
+                <div style={{ fontSize: 9, color: "#64748b" }}>{idx + 1}</div>
+                <div>{isNumericReading(val) ? val : "—"}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12, display: "flex", flexWrap: "wrap", gap: 14 }}>
+          <span>الأفريدج: <strong>{formatDoughNumber(rightStats.average, 2)}</strong></span>
+          <span>أعلى قراءة: <strong>{formatDoughNumber(rightStats.max, 2)}</strong></span>
+          <span>أقل قراءة: <strong>{formatDoughNumber(rightStats.min, 2)}</strong></span>
+        </div>
+      </div>
+
+      {/* الجانب الأيسر */}
+      <div style={{ marginBottom: 12, background: "#ffffff", borderRadius: 10, padding: 10, border: "1px solid #e2e8f0" }}>
+        <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 8 }}>
+          الجانب الأيسر (20 عمود)
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(46px, 1fr))", gap: 6 }}>
+          {dough.leftWeights.map((val, idx) => {
+            const out = isReadingOutOfSpec(val, spec);
+            return (
+              <div
+                key={`mgr-l-${idx}`}
+                style={{
+                  borderRadius: 8,
+                  padding: "6px 4px",
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  background: out ? "#fee2e2" : "#f8fafc",
+                  color: out ? "#991b1b" : "#0f172a",
+                  border: out ? "1px solid #ef4444" : "1px solid #cbd5e1",
+                }}
+              >
+                <div style={{ fontSize: 9, color: "#64748b" }}>{idx + 1}</div>
+                <div>{isNumericReading(val) ? val : "—"}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12, display: "flex", flexWrap: "wrap", gap: 14 }}>
+          <span>الأفريدج: <strong>{formatDoughNumber(leftStats.average, 2)}</strong></span>
+          <span>أعلى قراءة: <strong>{formatDoughNumber(leftStats.max, 2)}</strong></span>
+          <span>أقل قراءة: <strong>{formatDoughNumber(leftStats.min, 2)}</strong></span>
+        </div>
+      </div>
+
+      {/* الملخص الإجمالي أسفل الجدول */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 12,
+          padding: 10,
+          borderRadius: 10,
+          background: "#eff6ff",
+          border: "1px solid #bfdbfe",
+          fontSize: 13,
+        }}
+      >
+        <span>
+          الأفريدج (Average): <strong>{formatDoughNumber(overallStats.average, 2)}</strong>
+        </span>
+        <span>
+          | أعلى قراءة: <strong>{formatDoughNumber(overallStats.max, 2)}</strong>
+        </span>
+        <span>
+          | أقل قراءة: <strong>{formatDoughNumber(overallStats.min, 2)}</strong>
+        </span>
+      </div>
+
+      {/* شارت Cpk للقراءات */}
+      <DoughCpkChartCard dough={dough} spec={spec} stats={overallStats} />
+    </div>
+  );
+}
+
+function DoughWeightsInspectorBlock({
+  dough,
+  onChangeDough,
+}: {
+  dough: DoughWeightsData;
+  onChangeDough: (next: DoughWeightsData) => void;
+}) {
+  const spec = DOUGH_SPEC_TABLE[dough.model] || DOUGH_SPEC_TABLE.XP;
+  const rightStats = useMemo(
+    () => computeDoughStats(dough.rightWeights, spec),
+    [dough.rightWeights, spec]
+  );
+  const leftStats = useMemo(
+    () => computeDoughStats(dough.leftWeights, spec),
+    [dough.leftWeights, spec]
+  );
+  const overallStats = useMemo(
+    () => computeDoughStats([...dough.rightWeights, ...dough.leftWeights], spec),
+    [dough.rightWeights, dough.leftWeights, spec]
+  );
+
+  function updateWeight(side: "right" | "left", idx: number, raw: string) {
+    const parsed =
+      raw.trim() === ""
+        ? null
+        : Number.isFinite(Number(raw))
+        ? Number(raw)
+        : null;
+    if (side === "right") {
+      const nextRight = [...dough.rightWeights];
+      nextRight[idx] = parsed;
+      onChangeDough({ ...dough, rightWeights: nextRight });
+    } else {
+      const nextLeft = [...dough.leftWeights];
+      nextLeft[idx] = parsed;
+      onChangeDough({ ...dough, leftWeights: nextLeft });
+    }
+  }
+
+  return (
+    <div
+      style={{
+        marginTop: 18,
+        border: "1px solid #cbd5e1",
+        borderRadius: 14,
+        padding: 16,
+        background: "#ffffff",
+      }}
+    >
+      <div style={{ marginBottom: 14, paddingBottom: 10, borderBottom: "1px solid #f1f5f9" }}>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "#1b225c" }}>
+          أوزان العجينة
+        </h3>
+        <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+          تسجيل أوزان بلاكات العجينة قبل الفلاش (20 عمود للجانب الأيمن + 20 عمود للجانب الأيسر)
+        </div>
+      </div>
+
+      {/* التاريخ والوردية والماكينة والطراز لقسم أوزان العجينة */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
+        <label style={fieldBoxStyle}>
+          <span>التاريخ (أوزان العجينة)</span>
+          <input
+            type="date"
+            value={dough.date}
+            onChange={(e) => onChangeDough({ ...dough, date: e.target.value })}
+            style={inputControlStyle}
+          />
+        </label>
+
+        <label style={fieldBoxStyle}>
+          <span>الوردية (أوزان العجينة)</span>
+          <select
+            value={dough.shift}
+            onChange={(e) =>
+              onChangeDough({ ...dough, shift: e.target.value as DoughShiftCode })
+            }
+            style={inputControlStyle}
+          >
+            {DOUGH_SHIFTS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label style={fieldBoxStyle}>
+          <span>الماكينة</span>
+          <select
+            value={dough.machine}
+            onChange={(e) =>
+              onChangeDough({
+                ...dough,
+                machine: e.target.value as DoughMachineNumber,
+              })
+            }
+            style={inputControlStyle}
+          >
+            <option value="1">ماكينة 1</option>
+            <option value="2">ماكينة 2</option>
+          </select>
+        </label>
+
+        <label style={fieldBoxStyle}>
+          <span>الطراز</span>
+          <select
+            value={dough.model}
+            onChange={(e) =>
+              onChangeDough({
+                ...dough,
+                model: e.target.value as DoughModelCode,
+              })
+            }
+            style={inputControlStyle}
+          >
+            {DOUGH_MODELS.map((m) => (
+              <option key={m} value={m}>
+                {m} ({DOUGH_SPEC_TABLE[m].specCode})
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {/* ملحوظة مرجعية بمواصفة الطراز المختار */}
+      <div
+        style={{
+          marginBottom: 16,
+          padding: "10px 14px",
+          borderRadius: 10,
+          background: "#fffbeb",
+          border: "1px solid #fde68a",
+          fontSize: 12,
+          color: "#78350f",
+          fontWeight: 700,
+        }}
+      >
+        ملحوظة مواصفة أوزان بلاكات العجينة قبل الفلاش — الطراز{" "}
+        <strong>{dough.model}</strong> ({spec.specCode}): الحد الأدنى{" "}
+        <strong>{spec.min}</strong> | الأفريدج المرجعي{" "}
+        <strong>{spec.average}</strong> | الحد الأعلى{" "}
+        <strong>{spec.max}</strong> — أي وزن أعلى أو أقل من المواصفة يتلوّن بالأحمر.
+      </div>
+
+      {/* 20 عمود للجانب الأيمن */}
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: "#0f172a" }}>
+          الجانب الأيمن (20 عمود)
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(56px, 1fr))",
+            gap: 8,
+          }}
+        >
+          {dough.rightWeights.map((val, idx) => {
+            const out = isReadingOutOfSpec(val, spec);
+            return (
+              <div key={`right-w-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ fontSize: 10, textAlign: "center", color: "#64748b", fontWeight: 700 }}>
+                  {idx + 1}
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  value={val === null ? "" : val}
+                  onChange={(e) => updateWeight("right", idx, e.target.value)}
+                  style={{
+                    ...inputControlStyle,
+                    padding: "7px 4px",
+                    textAlign: "center",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    background: out ? "#fee2e2" : "#ffffff",
+                    color: out ? "#991b1b" : "#0f172a",
+                    borderColor: out ? "#ef4444" : "#cbd5e1",
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12, color: "#334155", display: "flex", flexWrap: "wrap", gap: 14 }}>
+          <span>أفريدج الأيمن: <strong>{formatDoughNumber(rightStats.average, 2)}</strong></span>
+          <span>أعلى قراءة أيمن: <strong>{formatDoughNumber(rightStats.max, 2)}</strong></span>
+          <span>أقل قراءة أيمن: <strong>{formatDoughNumber(rightStats.min, 2)}</strong></span>
+        </div>
+      </div>
+
+      {/* 20 عمود للجانب الأيسر */}
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: "#0f172a" }}>
+          الجانب الأيسر (20 عمود)
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(56px, 1fr))",
+            gap: 8,
+          }}
+        >
+          {dough.leftWeights.map((val, idx) => {
+            const out = isReadingOutOfSpec(val, spec);
+            return (
+              <div key={`left-w-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ fontSize: 10, textAlign: "center", color: "#64748b", fontWeight: 700 }}>
+                  {idx + 1}
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  value={val === null ? "" : val}
+                  onChange={(e) => updateWeight("left", idx, e.target.value)}
+                  style={{
+                    ...inputControlStyle,
+                    padding: "7px 4px",
+                    textAlign: "center",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    background: out ? "#fee2e2" : "#ffffff",
+                    color: out ? "#991b1b" : "#0f172a",
+                    borderColor: out ? "#ef4444" : "#cbd5e1",
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12, color: "#334155", display: "flex", flexWrap: "wrap", gap: 14 }}>
+          <span>أفريدج الأيسر: <strong>{formatDoughNumber(leftStats.average, 2)}</strong></span>
+          <span>أعلى قراءة أيسر: <strong>{formatDoughNumber(leftStats.max, 2)}</strong></span>
+          <span>أقل قراءة أيسر: <strong>{formatDoughNumber(leftStats.min, 2)}</strong></span>
+        </div>
+      </div>
+
+      {/* الحسابات التلقائية أسفل الجدول: الأفريدج وأعلى قراءة وأقل قراءة */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #1b225c" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            الأفريدج (Average)
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#1b225c", marginTop: 4 }}>
+            {formatDoughNumber(overallStats.average, 2)}
+          </div>
+        </div>
+
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #0284c7" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            أعلى قراءة
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#0284c7", marginTop: 4 }}>
+            {formatDoughNumber(overallStats.max, 2)}
+          </div>
+        </div>
+
+        <div style={{ ...kpiCardStyle, borderRight: "4px solid #16a34a" }}>
+          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+            أقل قراءة
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: "#15803d", marginTop: 4 }}>
+            {formatDoughNumber(overallStats.min, 2)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const WEEK_DAYS = [
   "السبت",
@@ -217,6 +990,7 @@ type SavedReport = {
   createdByUsername: string;
   createdByRole: RoleType;
   items: InspectionItem[];
+  doughWeights?: DoughWeightsData;
   savedAt: string;
   updatedAt?: string;
 };
@@ -1221,6 +1995,7 @@ function HallInspectorEntriesCard({
           createdBy: rep.createdBy,
           status: rep.status,
           item,
+          doughWeights: rep.doughWeights,
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -1323,7 +2098,7 @@ function HallInspectorEntriesCard({
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {entries.map(({ key, date, shift, hall, createdBy, status, item }) => (
+          {entries.map(({ key, date, shift, hall, createdBy, status, item, doughWeights }) => (
             <div
               key={key}
               style={{
@@ -1452,6 +2227,10 @@ function HallInspectorEntriesCard({
                 >
                   صور مرفقة: {item.photoNames.join("، ")}
                 </div>
+              ) : null}
+
+              {hall === "صالة التصنيع" && doughWeights ? (
+                <DoughWeightsManagerSupervisorView dough={doughWeights} />
               ) : null}
             </div>
           ))}
@@ -3461,6 +4240,9 @@ function ReportsNewPage() {
   const [items, setItems] = useState<InspectionItem[]>(() => [
     createEmptyItem("صالة التجميع"),
   ]);
+  const [doughWeights, setDoughWeights] = useState<DoughWeightsData>(() =>
+    createDefaultDoughWeights(todayStr, "A")
+  );
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
@@ -3630,6 +4412,15 @@ function ReportsNewPage() {
     setShift(report.shift);
     setArea(report.area);
     setItems(report.items.map((it) => ({ ...it })));
+    setDoughWeights(
+      report.doughWeights
+        ? {
+            ...report.doughWeights,
+            rightWeights: [...report.doughWeights.rightWeights],
+            leftWeights: [...report.doughWeights.leftWeights],
+          }
+        : createDefaultDoughWeights(report.date || todayStr, "A")
+    );
     setFeedback({
       type: "success",
       text: `جاري تعديل التقرير (${report.area} — ${report.shift} — ${report.date}).`,
@@ -3666,6 +4457,8 @@ function ReportsNewPage() {
     if (isManager) return;
     showSaveStart();
     const normalizedItems = items.map((it) => ({ ...it, hall: area }));
+    const effectiveDough =
+      area === "صالة التصنيع" ? doughWeights : undefined;
     const nowIso = new Date().toISOString();
 
     if (editingReportId) {
@@ -3684,6 +4477,7 @@ function ReportsNewPage() {
               shift,
               area,
               items: normalizedItems,
+              doughWeights: effectiveDough,
               updatedAt: nowIso,
             }
           : r
@@ -3693,6 +4487,7 @@ function ReportsNewPage() {
       setSavedReports(next);
       setEditingReportId(null);
       setItems([createEmptyItem(area)]);
+      setDoughWeights(createDefaultDoughWeights(todayStr, "A"));
       recordAudit(
         "تعديل تقرير",
         `تعديل تقرير ${area} — ${shift} — ${reportDate} (${
@@ -3713,6 +4508,7 @@ function ReportsNewPage() {
       createdByUsername: currentUser.username,
       createdByRole: currentUser.role,
       items: normalizedItems,
+      doughWeights: effectiveDough,
       savedAt: nowIso,
     };
 
@@ -3721,6 +4517,7 @@ function ReportsNewPage() {
     if (!ok) return;
     setSavedReports(next);
     setItems([createEmptyItem(area)]);
+    setDoughWeights(createDefaultDoughWeights(todayStr, "A"));
     recordAudit(
       "إضافة تقرير",
       `تسجيل تقرير ${area} — ${shift} — ${reportDate} (${normalizedItems.length} بند)`
@@ -3945,6 +4742,7 @@ function ReportsNewPage() {
                 onClick={() => {
                   setEditingReportId(null);
                   setItems([createEmptyItem(area)]);
+                  setDoughWeights(createDefaultDoughWeights(todayStr, "A"));
                 }}
               >
                 إلغاء التعديل
@@ -3952,6 +4750,7 @@ function ReportsNewPage() {
             ) : null}
           </div>
 
+          {/* التاريخ والوردية والصالة؛ وفي صالة التصنيع يظهران فوق أول بند مباشرة */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 18 }}>
             <label style={fieldBoxStyle}>
               <span>التاريخ</span>
@@ -4123,7 +4922,15 @@ function ReportsNewPage() {
             </div>
           ))}
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+          {/* قسم مستقل أسفل الحقول بعنوان "أوزان العجينة" في صالة التصنيع */}
+          {area === "صالة التصنيع" ? (
+            <DoughWeightsInspectorBlock
+              dough={doughWeights}
+              onChangeDough={setDoughWeights}
+            />
+          ) : null}
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
             <button
               type="button"
               style={secondaryBtnStyle}
