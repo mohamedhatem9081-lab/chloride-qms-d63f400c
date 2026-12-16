@@ -1,18 +1,62 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FormEvent, useState } from "react";
 import { Eye, EyeOff, LockKeyhole, ArrowLeft, ShieldCheck, BatteryCharging } from "lucide-react";
-import { Brand } from "@/components/qms/brand";
 import { pageMeta } from "@/lib/page-meta";
+import { claimSingleSession } from "@/lib/session-lock";
+
 export const Route = createFileRoute("/login")({
   head: () => pageMeta("تسجيل الدخول"),
   component: Login,
 });
+
 function Login() {
+  const navigate = useNavigate();
   const [show, setShow] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) return;
+
+    setSubmitting(true);
+    try {
+      await claimSingleSession(cleanEmail);
+      await navigate({ to: "/" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="login-page" dir="rtl">
       <section className="login-story">
-        <Brand />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "14px",
+            backgroundColor: "#ffffff",
+            padding: "10px 18px",
+            borderRadius: "12px",
+            width: "fit-content",
+          }}
+        >
+          <img
+            src="/chloridelogo.jpg"
+            alt="Chloride Logo"
+            style={{ height: "34px", objectFit: "contain" }}
+          />
+          <span style={{ width: "1px", height: "24px", backgroundColor: "#cbd5e1" }} />
+          <img
+            src="/qalogo.jpg"
+            alt="QA Logo"
+            style={{ height: "34px", objectFit: "contain" }}
+          />
+        </div>
+
         <div className="login-story-content">
           <span className="story-pill">
             <ShieldCheck size={17} />
@@ -40,17 +84,40 @@ function Login() {
           <span>QUALITY MANAGEMENT SYSTEM</span>
         </div>
       </section>
+
       <section className="login-form-side">
         <Link to="/" className="login-back">
           معاينة لوحة التحكم <ArrowLeft size={17} />
         </Link>
         <div className="login-form-wrap">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "12px",
+              marginBottom: "14px",
+            }}
+          >
+            <img
+              src="/chloridelogo.jpg"
+              alt="Chloride Logo"
+              style={{ height: "32px", objectFit: "contain" }}
+            />
+            <span style={{ width: "1px", height: "22px", backgroundColor: "#e2e8f0" }} />
+            <img
+              src="/qalogo.jpg"
+              alt="QA Logo"
+              style={{ height: "32px", objectFit: "contain" }}
+            />
+          </div>
+
           <span className="login-lock">
             <LockKeyhole size={24} />
           </span>
           <h2>مرحبًا بعودتك</h2>
           <p>سجّل الدخول إلى نظام إدارة الجودة</p>
-          <form onSubmit={(event) => event.preventDefault()}>
+          <form onSubmit={handleSubmit}>
             <label htmlFor="email">البريد الإلكتروني</label>
             <input
               id="email"
@@ -59,6 +126,8 @@ function Login() {
               autoComplete="email"
               placeholder="name@company.com"
               dir="ltr"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               required
             />
             <label htmlFor="password">كلمة المرور</label>
@@ -69,6 +138,8 @@ function Login() {
                 type={show ? "text" : "password"}
                 autoComplete="current-password"
                 placeholder="أدخل كلمة المرور"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 required
               />
               <button
@@ -81,10 +152,14 @@ function Login() {
             </div>
             <div className="login-connection">
               <span className="status-dot" />
-              تسجيل الدخول متوقف لحين ربط Supabase الحالي.
+              نظام الجلسة الواحدة مفعّل عبر Supabase.
             </div>
-            <button className="primary-button login-submit" type="submit" disabled>
-              تسجيل الدخول <ArrowLeft size={18} />
+            <button
+              className="primary-button login-submit"
+              type="submit"
+              disabled={submitting}
+            >
+              {submitting ? "جاري الدخول..." : "تسجيل الدخول"} <ArrowLeft size={18} />
             </button>
           </form>
           <div className="login-secure">
