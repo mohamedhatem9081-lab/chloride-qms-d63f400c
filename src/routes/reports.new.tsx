@@ -37,6 +37,11 @@ import {
   saveBucketOrAlert,
   subscribeStoreChanges,
 } from "@/lib/qms-sync";
+import {
+  claimSingleSession,
+  releaseSingleSession,
+  verifySingleSession,
+} from "@/lib/session-lock";
 
 const CHLORIDE_LOGO_SRC = "/chloridelogo.jpg";
 const QA_LOGO_SRC = "/qalogo.jpg";
@@ -516,12 +521,23 @@ function resolveSessionUser(): ActiveUser {
   return fallback;
 }
 
-function handleLogoutToLogin() {
+function clearLocalSessionStorage() {
   try {
     SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
   } catch {
     // تجاهل
   }
+}
+
+async function handleLogoutToLogin(username?: string) {
+  if (username) {
+    try {
+      await releaseSingleSession(username);
+    } catch {
+      // تجاهل أخطاء الشبكة عند الخروج
+    }
+  }
+  clearLocalSessionStorage();
   if (typeof window !== "undefined") {
     window.location.replace("/");
   }
@@ -1453,7 +1469,6 @@ function WeeklyAttendanceTable({
   onSaveStart,
   onSaveSuccess,
   onRecordAudit,
-  actorName,
 }: {
   role: RoleType;
   grid: WeeklyAttendanceGrid;
@@ -1465,7 +1480,6 @@ function WeeklyAttendanceTable({
     action: AuditEntry["action"],
     details: string
   ) => void;
-  actorName: string;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [showMonthlySummary, setShowMonthlySummary] = useState(true);
@@ -1967,7 +1981,6 @@ function WeeklyAttendanceTable({
             </table>
           </div>
 
-          {/* ملخص شهري سريع للمشرفين والمدير */}
           <div
             style={{
               border: "1px solid #e2e8f0",
@@ -2908,7 +2921,6 @@ function AnalyticsAndHallsDashboard({
         </div>
       </div>
 
-      {/* فلاتر التاريخ والشهر */}
       <div
         className="no-print"
         style={{
@@ -3494,8 +3506,60 @@ function ReportsNewPage() {
     return () => window.clearTimeout(timer);
   }, [feedback]);
 
+  // مراقبة الجلسة الواحدة: أي دخول جديد بنفس الحساب يطرد الجلسة القديمة فوراً
   useEffect(() => {
-    setCurrentUser(resolveSessionUser());
+    const resolved = resolveSessionUser();
+    setCurrentUser(resolved);
+
+    const userKey = (resolved.username || resolved.email || "").trim().toLowerCase();
+    if (!userKey) return;
+
+    let cancelled = false;
+
+    const enforceSingleSession = async () => {
+      try {
+        const isValid = await verifySingleSession(userKey);
+        if (!cancelled && !isValid) {
+          clearLocalSessionStorage();
+          if (typeof window !== "undefined") {
+            window.location.replace("/");
+          }
+        }
+      } catch {
+        // تجاهل الأخطاء الشبكية المؤقتة حتى لا يطرد المستخدم بالخطأ
+      }
+    };
+
+    void claimSingleSession(userKey).catch(() => {});
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void enforceSingleSession();
+      }
+    }, 5000);
+
+    const handleFocus = () => {
+      void enforceSingleSession();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void enforceSingleSession();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     async function syncFromCloud() {
@@ -3690,7 +3754,7 @@ function ReportsNewPage() {
         user={currentUser}
         isManager={isManager}
         isSupervisor={isSupervisor}
-        onLogout={handleLogoutToLogin}
+        onLogout={() => void handleLogoutToLogin(currentUser.username)}
       />
 
       {isInspector ? (
@@ -3849,7 +3913,6 @@ function ReportsNewPage() {
             onSaveStart={showSaveStart}
             onSaveSuccess={showSaveSuccess}
             onRecordAudit={recordAudit}
-            actorName={currentUser.name}
           />
           <AuditLogCard logs={auditLogs} />
           <QualityTeamDirectoryCard role={currentUser.role} />
