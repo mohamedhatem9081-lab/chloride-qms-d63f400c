@@ -1,17 +1,4 @@
-const envObj =
-  typeof import.meta !== "undefined" &&
-  (import.meta as { env?: Record<string, string> }).env
-    ? (import.meta as { env?: Record<string, string> }).env!
-    : {};
-
-const SUPABASE_URL =
-  envObj.VITE_SUPABASE_URL || "https://bztpzotdhrjsencaspdg.supabase.co";
-const SUPABASE_KEY =
-  envObj.VITE_SUPABASE_ANON_KEY ||
-  envObj.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC";
-const TABLE_NAME = envObj.VITE_SUPABASE_TABLE || "qms_store";
-
+const API_ENDPOINT = "/api/qms-store";
 const LOCAL_PREFIX = "chloride_qms_bucket__";
 const memoryStore: Record<string, unknown> = {};
 let lastSyncError: string | null = null;
@@ -63,28 +50,17 @@ function writeLocal<T>(id: string, data: T): void {
   }
 }
 
-function buildHeaders(): Record<string, string> {
-  const isJwt = SUPABASE_KEY.startsWith("eyJ");
-  return {
-    apikey: SUPABASE_KEY,
-    ...(isJwt ? { Authorization: `Bearer ${SUPABASE_KEY}` } : {}),
-    "Content-Type": "application/json",
-    Prefer: "resolution=merge-duplicates,return=minimal",
-  };
-}
-
 export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
   const localData = readLocal<T>(id, fallback);
 
   try {
-    const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
-      id
-    )}&select=data`;
-    const res = await fetch(url, {
-      method: "GET",
-      headers: buildHeaders(),
-      cache: "no-store",
-    });
+    const res = await fetch(
+      `${API_ENDPOINT}?id=${encodeURIComponent(id)}&_t=${Date.now()}`,
+      {
+        method: "GET",
+        cache: "no-store",
+      }
+    );
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -104,7 +80,7 @@ export async function loadBucket<T>(id: string, fallback: T): Promise<T> {
     writeLocal(id, remoteData);
     return remoteData;
   } catch (err) {
-    lastSyncError = `LOAD FETCH ERROR: ${err instanceof Error ? err.message : String(err)}`;
+    lastSyncError = `LOAD ERROR: ${err instanceof Error ? err.message : String(err)}`;
     return localData;
   }
 }
@@ -113,11 +89,10 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
   writeLocal(id, data);
 
   try {
-    const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
-    const res = await fetch(url, {
+    const res = await fetch(API_ENDPOINT, {
       method: "POST",
-      headers: buildHeaders(),
-      body: JSON.stringify([{ id, data }]),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, data }),
     });
 
     if (!res.ok) {
@@ -129,7 +104,7 @@ export async function saveBucket<T>(id: string, data: T): Promise<boolean> {
     lastSyncError = null;
     return true;
   } catch (err) {
-    lastSyncError = `SAVE FETCH ERROR: ${err instanceof Error ? err.message : String(err)}`;
+    lastSyncError = `SAVE ERROR: ${err instanceof Error ? err.message : String(err)}`;
     return false;
   }
 }
@@ -141,7 +116,7 @@ export async function saveBucketOrAlert<T>(
 ): Promise<boolean> {
   const ok = await saveBucket(id, data);
   if (!ok && onErrorUi) {
-    onErrorUi(lastSyncError || "فشل الحفظ في Supabase");
+    onErrorUi(lastSyncError || "فشل الحفظ");
   }
   return ok;
 }
