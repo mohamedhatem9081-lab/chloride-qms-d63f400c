@@ -29,7 +29,7 @@ import {
   History,
   Loader2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { pageMeta } from "@/lib/page-meta";
 import {
   getLastSyncError,
@@ -90,6 +90,8 @@ type DoughStatsResult = {
   max: number | null;
   min: number | null;
   stdDev: number | null;
+  lcl: number | null;
+  ucl: number | null;
   cpk: number | null;
   outOfSpecCount: number;
 };
@@ -131,6 +133,8 @@ function computeDoughStats(
       max: null,
       min: null,
       stdDev: null,
+      lcl: null,
+      ucl: null,
       cpk: null,
       outOfSpecCount: 0,
     };
@@ -145,11 +149,15 @@ function computeDoughStats(
   ).length;
 
   let stdDev: number | null = null;
+  let lcl: number | null = null;
+  let ucl: number | null = null;
   let cpk: number | null = null;
 
   if (count > 1) {
     const sqDiffs = valid.reduce((acc, v) => acc + Math.pow(v - average, 2), 0);
     stdDev = Math.sqrt(sqDiffs / (count - 1));
+    lcl = average - 3 * stdDev;
+    ucl = average + 3 * stdDev;
     if (stdDev > 0) {
       const cpu = (spec.max - average) / (3 * stdDev);
       const cpl = (average - spec.min) / (3 * stdDev);
@@ -157,9 +165,12 @@ function computeDoughStats(
     } else {
       cpk = average >= spec.min && average <= spec.max ? 9.99 : -9.99;
     }
+  } else {
+    lcl = average;
+    ucl = average;
   }
 
-  return { count, average, max, min, stdDev, cpk, outOfSpecCount };
+  return { count, average, max, min, stdDev, lcl, ucl, cpk, outOfSpecCount };
 }
 
 function formatDoughNumber(val: number | null, decimals = 2): string {
@@ -181,57 +192,109 @@ function createDefaultDoughWeights(
   };
 }
 
-function DoughCpkChartCard({
-  dough,
+function printDoughSectionOnly(targetElement: HTMLElement | null) {
+  if (!targetElement || typeof window === "undefined") return;
+  const printWindow = window.open("", "_blank", "width=960,height=720");
+  if (!printWindow) {
+    window.print();
+    return;
+  }
+
+  const clone = targetElement.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(".dough-no-print").forEach((el) => el.remove());
+
+  printWindow.document.open();
+  printWindow.document.write(`
+    <!doctype html>
+    <html lang="ar" dir="rtl">
+      <head>
+        <meta charset="utf-8" />
+        <title>تقرير أوزان العجينة و Cpk</title>
+        <style>
+          body {
+            font-family: Tahoma, Arial, sans-serif;
+            background: #ffffff;
+            color: #0f172a;
+            margin: 16px;
+          }
+          * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          @media print {
+            body { margin: 0; }
+          }
+        </style>
+      </head>
+      <body>
+        ${clone.outerHTML}
+        <script>
+          window.onload = function () {
+            setTimeout(function () {
+              window.print();
+            }, 250);
+          };
+        </script>
+      </body>
+    </html>
+  `);
+  printWindow.document.close();
+}
+
+function SingleSideCpkChart({
+  sideTitle,
+  prefix,
+  values,
   spec,
   stats,
 }: {
-  dough: DoughWeightsData;
+  sideTitle: string;
+  prefix: "R" | "L";
+  values: (number | null)[];
   spec: DoughSpecEntry;
   stats: DoughStatsResult;
 }) {
   const points = useMemo(() => {
     const pts: { label: string; value: number; out: boolean }[] = [];
-    dough.rightWeights.forEach((v, idx) => {
+    values.forEach((v, idx) => {
       if (isNumericReading(v)) {
         pts.push({
-          label: `R${idx + 1}`,
-          value: v,
-          out: isReadingOutOfSpec(v, spec),
-        });
-      }
-    });
-    dough.leftWeights.forEach((v, idx) => {
-      if (isNumericReading(v)) {
-        pts.push({
-          label: `L${idx + 1}`,
+          label: `${prefix}${idx + 1}`,
           value: v,
           out: isReadingOutOfSpec(v, spec),
         });
       }
     });
     return pts;
-  }, [dough.rightWeights, dough.leftWeights, spec]);
+  }, [values, prefix, spec]);
 
-  const svgW = 760;
-  const svgH = 230;
-  const padL = 48;
-  const padR = 22;
-  const padT = 22;
-  const padB = 34;
+  const svgW = 540;
+  const svgH = 220;
+  const padL = 44;
+  const padR = 18;
+  const padT = 20;
+  const padB = 30;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
 
-  const allY = [spec.min, spec.max, spec.average, ...points.map((p) => p.value)];
-  const minY = Math.min(...allY) - 2;
-  const maxY = Math.max(...allY) + 2;
+  const extraLines = [
+    spec.min,
+    spec.max,
+    spec.average,
+    ...(stats.lcl !== null ? [stats.lcl] : []),
+    ...(stats.ucl !== null ? [stats.ucl] : []),
+    ...points.map((p) => p.value),
+  ];
+  const minY = Math.min(...extraLines) - 2;
+  const maxY = Math.max(...extraLines) + 2;
 
   const getY = (val: number) =>
     padT + plotH - ((val - minY) / (maxY - minY || 1)) * plotH;
   const getX = (i: number, total: number) =>
     total <= 1 ? padL + plotW / 2 : padL + (i / (total - 1)) * plotW;
 
-  const cpkLabel =
+  const cpkBadge =
     stats.cpk === null
       ? "غير كافٍ"
       : stats.cpk >= 1.33
@@ -243,10 +306,11 @@ function DoughCpkChartCard({
   return (
     <div
       style={{
-        marginTop: 14,
+        flex: "1 1 340px",
+        minWidth: 0,
         border: "1px solid #cbd5e1",
         borderRadius: 12,
-        padding: 14,
+        padding: 12,
         background: "#ffffff",
       }}
     >
@@ -256,28 +320,23 @@ function DoughCpkChartCard({
           flexWrap: "wrap",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: 8,
-          marginBottom: 10,
+          gap: 6,
+          marginBottom: 8,
         }}
       >
-        <strong style={{ fontSize: 14, color: "#1b225c" }}>
-          شارت Cpk لأوزان العجينة — الطراز: {dough.model} ({spec.specCode}) |
-          الماكينة: {dough.machine === "1" ? "ماكينة 1" : "ماكينة 2"} | الوردية:{" "}
-          {dough.shift} | التاريخ: {dough.date || "—"}
-        </strong>
-
+        <strong style={{ fontSize: 13, color: "#1b225c" }}>{sideTitle}</strong>
         <span
           style={{
-            padding: "4px 10px",
+            padding: "3px 9px",
             borderRadius: 999,
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: 800,
             background: "#eef2ff",
             color: "#1b225c",
             border: "1px solid #c7d2fe",
           }}
         >
-          Cpk: {formatDoughNumber(stats.cpk, 2)} — {cpkLabel}
+          Cpk: {formatDoughNumber(stats.cpk, 2)} — {cpkBadge}
         </span>
       </div>
 
@@ -285,37 +344,34 @@ function DoughCpkChartCard({
         style={{
           display: "flex",
           flexWrap: "wrap",
-          gap: 12,
-          fontSize: 12,
+          gap: 10,
+          fontSize: 11,
           color: "#334155",
-          marginBottom: 10,
+          marginBottom: 8,
         }}
       >
         <span>
-          <strong>LSL (Min):</strong> {spec.min}
+          <strong>LCL:</strong> {formatDoughNumber(stats.lcl, 2)}
         </span>
         <span>
-          <strong>Target (Avg):</strong> {spec.average}
+          <strong>UCL:</strong> {formatDoughNumber(stats.ucl, 2)}
         </span>
         <span>
-          <strong>USL (Max):</strong> {spec.max}
+          <strong>LSL:</strong> {spec.min}
+        </span>
+        <span>
+          <strong>USL:</strong> {spec.max}
         </span>
         <span>
           <strong>Std Dev:</strong> {formatDoughNumber(stats.stdDev, 2)}
-        </span>
-        <span>
-          <strong>خارج المواصفة:</strong>{" "}
-          <strong style={{ color: stats.outOfSpecCount > 0 ? "#dc2626" : "#15803d" }}>
-            {stats.outOfSpecCount}
-          </strong>
         </span>
       </div>
 
       {points.length === 0 ? (
         <div
           style={{
-            padding: 16,
-            borderRadius: 10,
+            padding: 14,
+            borderRadius: 8,
             background: "#f8fafc",
             border: "1px dashed #cbd5e1",
             textAlign: "center",
@@ -323,15 +379,16 @@ function DoughCpkChartCard({
             color: "#64748b",
           }}
         >
-          لا توجد قراءات مسجلة لرسم شارت Cpk.
+          لا توجد قراءات مسجلة في هذا الجانب.
         </div>
       ) : (
         <div style={{ overflowX: "auto" }}>
           <svg
             viewBox={`0 0 ${svgW} ${svgH}`}
             dir="ltr"
-            style={{ width: "100%", minWidth: 560, height: "auto", display: "block" }}
+            style={{ width: "100%", minWidth: 380, height: "auto", display: "block" }}
           >
+            {/* USL & LSL */}
             <line
               x1={padL}
               y1={getY(spec.max)}
@@ -339,23 +396,10 @@ function DoughCpkChartCard({
               y2={getY(spec.max)}
               stroke="#dc2626"
               strokeDasharray="5 4"
-              strokeWidth={1.5}
+              strokeWidth={1.4}
             />
-            <text x={padL + 4} y={getY(spec.max) - 4} fill="#dc2626" fontSize={10} fontWeight="bold">
+            <text x={padL + 3} y={getY(spec.max) - 3} fill="#dc2626" fontSize={9} fontWeight="bold">
               USL ({spec.max})
-            </text>
-
-            <line
-              x1={padL}
-              y1={getY(spec.average)}
-              x2={svgW - padR}
-              y2={getY(spec.average)}
-              stroke="#16a34a"
-              strokeDasharray="3 3"
-              strokeWidth={1.3}
-            />
-            <text x={padL + 4} y={getY(spec.average) - 4} fill="#16a34a" fontSize={10} fontWeight="bold">
-              Avg ({spec.average})
             </text>
 
             <line
@@ -365,16 +409,77 @@ function DoughCpkChartCard({
               y2={getY(spec.min)}
               stroke="#dc2626"
               strokeDasharray="5 4"
-              strokeWidth={1.5}
+              strokeWidth={1.4}
             />
-            <text x={padL + 4} y={getY(spec.min) + 12} fill="#dc2626" fontSize={10} fontWeight="bold">
+            <text x={padL + 3} y={getY(spec.min) + 10} fill="#dc2626" fontSize={9} fontWeight="bold">
               LSL ({spec.min})
+            </text>
+
+            {/* UCL & LCL */}
+            {stats.ucl !== null ? (
+              <>
+                <line
+                  x1={padL}
+                  y1={getY(stats.ucl)}
+                  x2={svgW - padR}
+                  y2={getY(stats.ucl)}
+                  stroke="#7c3aed"
+                  strokeDasharray="2 3"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={svgW - padR - 58}
+                  y={getY(stats.ucl) - 3}
+                  fill="#7c3aed"
+                  fontSize={9}
+                  fontWeight="bold"
+                >
+                  UCL ({formatDoughNumber(stats.ucl, 1)})
+                </text>
+              </>
+            ) : null}
+
+            {stats.lcl !== null ? (
+              <>
+                <line
+                  x1={padL}
+                  y1={getY(stats.lcl)}
+                  x2={svgW - padR}
+                  y2={getY(stats.lcl)}
+                  stroke="#7c3aed"
+                  strokeDasharray="2 3"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={svgW - padR - 58}
+                  y={getY(stats.lcl) + 10}
+                  fill="#7c3aed"
+                  fontSize={9}
+                  fontWeight="bold"
+                >
+                  LCL ({formatDoughNumber(stats.lcl, 1)})
+                </text>
+              </>
+            ) : null}
+
+            {/* Target Average */}
+            <line
+              x1={padL}
+              y1={getY(spec.average)}
+              x2={svgW - padR}
+              y2={getY(spec.average)}
+              stroke="#16a34a"
+              strokeDasharray="3 3"
+              strokeWidth={1.2}
+            />
+            <text x={padL + 3} y={getY(spec.average) - 3} fill="#16a34a" fontSize={9} fontWeight="bold">
+              Avg ({spec.average})
             </text>
 
             <polyline
               fill="none"
               stroke="#1b225c"
-              strokeWidth={2}
+              strokeWidth={1.9}
               points={points
                 .map((p, idx) => `${getX(idx, points.length)},${getY(p.value)}`)
                 .join(" ")}
@@ -388,13 +493,13 @@ function DoughCpkChartCard({
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={4}
+                    r={3.6}
                     fill={p.out ? "#dc2626" : "#0284c7"}
                     stroke="#ffffff"
-                    strokeWidth={1.5}
+                    strokeWidth={1.2}
                   />
-                  {(points.length <= 24 || idx % 2 === 0) && (
-                    <text x={cx} y={svgH - 10} textAnchor="middle" fontSize={9} fill="#64748b">
+                  {(points.length <= 20 || idx % 2 === 0) && (
+                    <text x={cx} y={svgH - 8} textAnchor="middle" fontSize={8.5} fill="#64748b">
                       {p.label}
                     </text>
                   )}
@@ -416,6 +521,7 @@ function DoughWeightsManagerSupervisorView({
 }: {
   dough: DoughWeightsData;
 }) {
+  const printableRef = useRef<HTMLDivElement | null>(null);
   const spec = DOUGH_SPEC_TABLE[dough.model] || DOUGH_SPEC_TABLE.XP;
   const rightStats = useMemo(
     () => computeDoughStats(dough.rightWeights, spec),
@@ -432,6 +538,7 @@ function DoughWeightsManagerSupervisorView({
 
   return (
     <div
+      ref={printableRef}
       style={{
         marginTop: 16,
         border: "1px solid #cbd5e1",
@@ -452,16 +559,28 @@ function DoughWeightsManagerSupervisorView({
           borderBottom: "1px solid #e2e8f0",
         }}
       >
-        <strong style={{ fontSize: 15, color: "#1b225c" }}>
-          أوزان العجينة — عرض المدير والمشرف
-        </strong>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, fontWeight: 700 }}>
-          <span>الطراز: {dough.model} ({spec.specCode})</span>
-          <span>| التاريخ: {dough.date || "—"}</span>
-          <span>| الوردية: {dough.shift}</span>
-          <span>| الماكينة: {dough.machine === "1" ? "ماكينة 1" : "ماكينة 2"}</span>
-          <span>| المواصفة: [{spec.min} – {spec.max}] (Avg {spec.average})</span>
+        <div>
+          <strong style={{ fontSize: 15, color: "#1b225c" }}>
+            أوزان العجينة — عرض المدير والمشرف
+          </strong>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, fontWeight: 700, marginTop: 4 }}>
+            <span>الطراز: {dough.model} ({spec.specCode})</span>
+            <span>| التاريخ: {dough.date || "—"}</span>
+            <span>| الوردية: {dough.shift}</span>
+            <span>| الماكينة: {dough.machine === "1" ? "ماكينة 1" : "ماكينة 2"}</span>
+            <span>| المواصفة: [{spec.min} – {spec.max}] (Avg {spec.average})</span>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className="dough-no-print no-print"
+          style={primaryBtnStyle}
+          onClick={() => printDoughSectionOnly(printableRef.current)}
+        >
+          <Printer size={14} />
+          <span>طباعة / حفظ PDF</span>
+        </button>
       </div>
 
       {/* الجانب الأيمن */}
@@ -496,6 +615,8 @@ function DoughWeightsManagerSupervisorView({
           <span>الأفريدج: <strong>{formatDoughNumber(rightStats.average, 2)}</strong></span>
           <span>أعلى قراءة: <strong>{formatDoughNumber(rightStats.max, 2)}</strong></span>
           <span>أقل قراءة: <strong>{formatDoughNumber(rightStats.min, 2)}</strong></span>
+          <span>LCL: <strong>{formatDoughNumber(rightStats.lcl, 2)}</strong></span>
+          <span>UCL: <strong>{formatDoughNumber(rightStats.ucl, 2)}</strong></span>
         </div>
       </div>
 
@@ -531,6 +652,8 @@ function DoughWeightsManagerSupervisorView({
           <span>الأفريدج: <strong>{formatDoughNumber(leftStats.average, 2)}</strong></span>
           <span>أعلى قراءة: <strong>{formatDoughNumber(leftStats.max, 2)}</strong></span>
           <span>أقل قراءة: <strong>{formatDoughNumber(leftStats.min, 2)}</strong></span>
+          <span>LCL: <strong>{formatDoughNumber(leftStats.lcl, 2)}</strong></span>
+          <span>UCL: <strong>{formatDoughNumber(leftStats.ucl, 2)}</strong></span>
         </div>
       </div>
 
@@ -545,6 +668,7 @@ function DoughWeightsManagerSupervisorView({
           background: "#eff6ff",
           border: "1px solid #bfdbfe",
           fontSize: 13,
+          marginBottom: 12,
         }}
       >
         <span>
@@ -556,10 +680,31 @@ function DoughWeightsManagerSupervisorView({
         <span>
           | أقل قراءة: <strong>{formatDoughNumber(overallStats.min, 2)}</strong>
         </span>
+        <span>
+          | LCL: <strong>{formatDoughNumber(overallStats.lcl, 2)}</strong>
+        </span>
+        <span>
+          | UCL: <strong>{formatDoughNumber(overallStats.ucl, 2)}</strong>
+        </span>
       </div>
 
-      {/* شارت Cpk للقراءات */}
-      <DoughCpkChartCard dough={dough} spec={spec} stats={overallStats} />
+      {/* رسمة Cpk للجانب الأيمن ورسمة Cpk للجانب الأيسر */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+        <SingleSideCpkChart
+          sideTitle="رسمة Cpk — الجانب الأيمن"
+          prefix="R"
+          values={dough.rightWeights}
+          spec={spec}
+          stats={rightStats}
+        />
+        <SingleSideCpkChart
+          sideTitle="رسمة Cpk — الجانب الأيسر"
+          prefix="L"
+          values={dough.leftWeights}
+          spec={spec}
+          stats={leftStats}
+        />
+      </div>
     </div>
   );
 }
