@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { pageMeta } from "@/lib/page-meta";
+import { claimSingleSession, verifySingleSession } from "@/lib/session-lock";
 
 const SESSION_KEY = "chloride_qms_main_session_v1";
 const SHARED_PASSWORD = "12345678";
@@ -280,26 +281,42 @@ function IndexPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [chlorideOk, setChlorideOk] = useState(true);
   const [qaOk, setQaOk] = useState(true);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ActiveSession | null;
-        if (parsed && (parsed.username || parsed.email)) {
-          goToReports();
-          return;
+    let active = true;
+
+    async function checkExistingSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as ActiveSession | null;
+          if (parsed && parsed.username) {
+            const isValid = await verifySingleSession(parsed.username);
+            if (!active) return;
+            if (isValid) {
+              goToReports();
+              return;
+            }
+            localStorage.removeItem(SESSION_KEY);
+            setError("تم فتح هذا الحساب من جهاز أو متصفح آخر.");
+          }
         }
+      } catch {
+        // تجاهل أخطاء التخزين
       }
-    } catch {
-      // تجاهل أخطاء التخزين
+      if (active) setCheckingSession(false);
     }
-    setCheckingSession(false);
+
+    void checkExistingSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  function handleLogin(e: FormEvent) {
+  async function handleLogin(e: FormEvent) {
     e.preventDefault();
     const userKey = identifier.trim().toLowerCase();
     const member = TEAM_MEMBERS.find(
@@ -310,13 +327,21 @@ function IndexPage() {
       setError("بيانات الدخول غير صحيحة أو الحساب غير مسجل.");
       return;
     }
-    const nextSession: ActiveSession = {
-      ...member,
-      loggedInAt: new Date().toISOString(),
-    };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
-    setError("");
-    goToReports();
+
+    setSubmitting(true);
+    try {
+      await claimSingleSession(member.username);
+      const nextSession: ActiveSession = {
+        ...member,
+        loggedInAt: new Date().toISOString(),
+      };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+      setError("");
+      goToReports();
+    } catch {
+      setError("تعذر تثبيت الجلسة، حاول مرة أخرى.");
+      setSubmitting(false);
+    }
   }
 
   if (checkingSession) {
@@ -442,6 +467,7 @@ function IndexPage() {
           />
           <button
             type="submit"
+            disabled={submitting}
             style={{
               padding: "11px 14px",
               borderRadius: 10,
@@ -450,10 +476,11 @@ function IndexPage() {
               color: "#ffffff",
               fontSize: 14,
               fontWeight: 800,
-              cursor: "pointer",
+              cursor: submitting ? "wait" : "pointer",
+              opacity: submitting ? 0.7 : 1,
             }}
           >
-            دخول
+            {submitting ? "جاري الدخول..." : "دخول"}
           </button>
         </div>
 
