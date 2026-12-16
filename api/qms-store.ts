@@ -1,16 +1,37 @@
+function cleanEnvString(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw || "")
+    .replace(/[\r\n]+/g, "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+  return cleaned || fallback;
+}
 
-const SUPABASE_URL =
-  process.env.VITE_SUPABASE_URL ||
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  "https://bztpzotdhrjsencaspdg.supabase.co";
+function cleanUrl(raw: string | undefined, fallback: string): string {
+  const cleaned = cleanEnvString(raw, fallback).replace(/\/+$/, "");
+  if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) {
+    return cleaned;
+  }
+  return fallback;
+}
 
-const SUPABASE_KEY =
+const SUPABASE_URL = cleanUrl(
+  process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
+  "https://bztpzotdhrjsencaspdg.supabase.co"
+);
+
+const SUPABASE_KEY = cleanEnvString(
   process.env.VITE_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  "sb_publishable_b88Jfn2FIrtpr-SRwDFi4w_SfB_0zkC"
+);
 
-const TABLE_NAME = process.env.VITE_SUPABASE_TABLE || "qms_store";
+const TABLE_NAME = cleanEnvString(
+  process.env.VITE_SUPABASE_TABLE,
+  "qms_store"
+).replace(/^\/+|\/+$/g, "");
 
 function supaHeaders(): Record<string, string> {
   const isJwt = SUPABASE_KEY.startsWith("eyJ");
@@ -38,11 +59,11 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ error: "Missing id" });
       }
 
-      const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?id=eq.${encodeURIComponent(
-        id
-      )}&select=data`;
+      const targetUrl = new URL(`${SUPABASE_URL}/rest/v1/${TABLE_NAME}`);
+      targetUrl.searchParams.set("id", `eq.${id}`);
+      targetUrl.searchParams.set("select", "data");
 
-      const upstream = await fetch(url, {
+      const upstream = await fetch(targetUrl.toString(), {
         method: "GET",
         headers: supaHeaders(),
         cache: "no-store",
@@ -53,20 +74,26 @@ export default async function handler(req: any, res: any) {
         return res.status(upstream.status).send(text);
       }
 
-      return res.status(200).setHeader("Content-Type", "application/json").send(text);
+      return res
+        .status(200)
+        .setHeader("Content-Type", "application/json")
+        .send(text);
     }
 
     if (req.method === "POST") {
       const body =
         typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
-      const { id, data } = body;
+      const id = String(body?.id || "").trim();
+      const data = body?.data;
 
       if (!id) {
         return res.status(400).json({ error: "Missing id" });
       }
 
-      const url = `${SUPABASE_URL}/rest/v1/${TABLE_NAME}?on_conflict=id`;
-      const upstream = await fetch(url, {
+      const targetUrl = new URL(`${SUPABASE_URL}/rest/v1/${TABLE_NAME}`);
+      targetUrl.searchParams.set("on_conflict", "id");
+
+      const upstream = await fetch(targetUrl.toString(), {
         method: "POST",
         headers: supaHeaders(),
         body: JSON.stringify([{ id, data }]),
@@ -84,6 +111,7 @@ export default async function handler(req: any, res: any) {
   } catch (err: any) {
     return res.status(502).json({
       error: err?.message || "Upstream Supabase connection failed",
+      debugUrl: `${SUPABASE_URL}/rest/v1/${TABLE_NAME}`,
     });
   }
 }
