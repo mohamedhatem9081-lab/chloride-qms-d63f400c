@@ -6,6 +6,11 @@ import {
   ShiftOption,
   UserRole,
 } from "../Chlorideconfig";
+import {
+  claimSingleSession,
+  releaseSingleSession,
+  verifySingleSession,
+} from "../lib/session-lock";
 
 export interface ModelRow {
   id: string;
@@ -46,6 +51,7 @@ export interface QuickNote {
 interface ChlorideWorkspaceProps {
   role: UserRole;
   currentInspectorName: string;
+  onForceLogout?: () => void;
 }
 
 const DRAFT_STORAGE_KEY = "chloride_qms_draft_v1";
@@ -70,8 +76,10 @@ const toNum = (val: string): number => {
 export const ChlorideWorkspace: React.FC<ChlorideWorkspaceProps> = ({
   role,
   currentInspectorName,
+  onForceLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<"defects" | "attendance" | "notes">("defects");
+  const [sessionKicked, setSessionKicked] = useState<boolean>(false);
 
   // حالة تسجيل التوالف
   const [dept, setDept] = useState<DepartmentKey>("manufacturing");
@@ -132,6 +140,54 @@ export const ChlorideWorkspace: React.FC<ChlorideWorkspaceProps> = ({
   const [notePinned, setNotePinned] = useState(false);
 
   const currentDeptConfig = CHLORIDE_DEPARTMENTS[dept];
+
+  // تثبيت الجلسة الواحدة للمستخدم الحالي ومراقبتها ضد تسجيل الدخول من جهاز آخر
+  useEffect(() => {
+    const userKey = (currentInspectorName || "").trim();
+    if (!userKey) return;
+
+    let cancelled = false;
+    setSessionKicked(false);
+
+    void claimSingleSession(userKey);
+
+    const checkSession = async () => {
+      if (cancelled) return;
+      const isValid = await verifySingleSession(userKey);
+      if (!cancelled && !isValid) {
+        setSessionKicked(true);
+        if (onForceLogout) {
+          onForceLogout();
+        }
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void checkSession();
+      }
+    }, 5000);
+
+    const handleFocus = () => {
+      void checkSession();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkSession();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [currentInspectorName, onForceLogout]);
 
   // استرجاع المسودة تلقائياً عند الفتح
   useEffect(() => {
@@ -373,6 +429,55 @@ export const ChlorideWorkspace: React.FC<ChlorideWorkspaceProps> = ({
     setNoteUrgent(false);
     setNotePinned(false);
   };
+
+  const handleReclaimSession = async () => {
+    const userKey = (currentInspectorName || "").trim();
+    if (!userKey) return;
+    await claimSingleSession(userKey);
+    setSessionKicked(false);
+  };
+
+  const handleSignOutSession = async () => {
+    const userKey = (currentInspectorName || "").trim();
+    if (userKey) {
+      await releaseSingleSession(userKey);
+    }
+    if (onForceLogout) {
+      onForceLogout();
+    }
+  };
+
+  if (sessionKicked) {
+    return (
+      <div
+        dir="rtl"
+        className="mx-auto max-w-lg space-y-4 rounded-xl border border-destructive bg-card p-6 text-center"
+      >
+        <h2 className="text-base font-bold text-destructive">
+          تم فتح الحساب من جهاز أو متصفح آخر
+        </h2>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          لا يُسمح بفتح نفس الحساب في أكثر من جلسة في وقت واحد. تم إيقاف الجلسة الحالية لحماية البيانات.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => void handleReclaimSession()}
+            className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+          >
+            استعادة الجلسة على هذا الجهاز
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSignOutSession()}
+            className="rounded-lg border border-border bg-secondary px-4 py-2 text-xs font-semibold text-foreground"
+          >
+            تسجيل الخروج
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div dir="rtl" className="space-y-5">
@@ -946,4 +1051,3 @@ export const ChlorideWorkspace: React.FC<ChlorideWorkspaceProps> = ({
     </div>
   );
 };
-
